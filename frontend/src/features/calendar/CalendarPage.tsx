@@ -1,511 +1,571 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
-import { api, dayToInstant, fmtDateTime } from '../../lib/api'
-import { queryListState } from '../../lib/queryState'
-import type { CalendarEvent } from '../../lib/types'
-import { effectiveZone } from '../../lib/tz'
-import { Button, Card, PanelTitle, Tabs } from '../../ds'
-import { Dot, EmptyHint, ErrorText, Modal, Num, PageSpinner } from '../../components/ui'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Badge, Button, Dialog, Select, Switch, Tabs } from '../../ds'
 import {
-  addDaysToKey,
-  agenda,
-  agendaWindowKeys,
-  dayKeyInZone,
-  monthGrid,
-  monthKeyOf,
-  splitMonthCell,
-  stepLabels,
-  todayKeyInZone,
-  weekColumns,
-  weekdayLabels,
-  WEEKDAY_NAMES,
-  weekdayOf,
-  weekStartKeyOf,
-  type ViewMode,
-} from './grid'
-import { useWeekStart } from '../../lib/weekStart'
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  NoticeBanner,
+  PageHeader,
+  PageSpinner,
+} from '../../components/ui'
+import { api, fetchAllPages, pageUrl } from '../../lib/api'
+import { formatDateTime, leadSecondsLabel } from '../../lib/datetime'
+import { qk } from '../../lib/keys'
+import type { Application, CalendarItem, Preferences, Reminder } from '../../lib/types'
+import './calendar.css'
 
-function toneOf(e: CalendarEvent): string {
-  if (e.cancelled) return 'var(--neutral)'
-  if (e.done) return 'var(--text-muted)'
-  switch (e.kind) {
-    case 'interview':
-      return 'var(--accent)'
-    case 'assessment':
-      return 'var(--warning)'
-    case 'assessment_due':
-      return 'var(--danger)'
-    case 'action':
-      return 'var(--warning)'
-    case 'offer_decision':
-      return 'var(--positive)'
-    default:
-      return 'var(--info)'
+const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
+const DAY_MS = 24 * 60 * 60 * 1000
+const LEAD_SECONDS = [0, 300, 900, 1800, 3600, 7200, 21600, 43200, 86400, 172800, 604800]
+
+function leadOption(s: number) {
+  return {
+    value: String(s),
+    label: s === 0 ? '准时提醒（0 秒）' : `${leadSecondsLabel(s)}（${s} 秒）`,
   }
 }
 
-function kindLabel(e: CalendarEvent): string {
-  if (e.kind === 'interview') return e.round_name || '面试'
-  if (e.kind === 'assessment') return e.round_name || 'OA'
-  if (e.kind === 'assessment_due') return e.round_name ? `${e.round_name} 截止` : 'OA 截止'
-  if (e.kind === 'action') return '待办'
-  if (e.kind === 'offer_decision') return 'Offer 答复'
-  return '截止'
+const LEAD_OPTIONS = LEAD_SECONDS.map(leadOption)
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
 }
 
-function evTime(e: CalendarEvent): string {
-  if (e.all_day) return '全天'
-  if (!e.start) return ''
-  return fmtDateTime(e.start)
+function localDateKey(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 }
 
-/** Display helpers for YYYY-MM-DD keys. */
-function keyDayNum(key: string): number {
-  return Number(key.slice(8, 10))
+function defaultSelectedDate(monthDate: Date): string {
+  const now = new Date()
+  if (now.getFullYear() === monthDate.getFullYear() && now.getMonth() === monthDate.getMonth()) {
+    return localDateKey(now)
+  }
+  return localDateKey(new Date(monthDate.getFullYear(), monthDate.getMonth(), 1))
 }
-function fmtMonthKey(key: string): string {
-  const y = key.slice(0, 4)
-  const m = Number(key.slice(5, 7))
-  return `${y} 年 ${m} 月`
+
+function isValidLead(seconds: number): boolean {
+  return Number.isInteger(seconds) && seconds >= 0 && seconds <= 6048000
 }
-/** 某一天的中文星期名（与每周起始日无关，它就是那天本身）。 */
-function weekdayNameOf(key: string): string {
-  return WEEKDAY_NAMES[weekdayOf(key)]
+
+function sortByStartsAt(items: CalendarItem[]): CalendarItem[] {
+  return items.slice().sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+}
+
+function InterviewList({ items }: { items: CalendarItem[] }) {
+  return (
+    <ul className="entity-list">
+      {items.map((item) => (
+        <li key={item.eventId} className="entity-row">
+          <div className="entity-main">
+            <div className="entity-title-line">
+              <span className="break-word" style={{ fontWeight: 600 }}>
+                {item.company} · {item.position}
+              </span>
+              {Date.parse(item.startsAt) > Date.now() && <Badge tone="warning">未来约定</Badge>}
+            </div>
+            <div>约定的面试时间：{formatDateTime(item.startsAt)}</div>
+            {item.note && <div className="break-word muted small">{item.note}</div>}
+            <div>
+              <Link to={`/applications/${item.applicationId}`}>查看申请详情</Link>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 export function CalendarPage() {
-  const nav = useNavigate()
-  const zone = effectiveZone()
-  // 每周起始日跟着账号偏好走（0 = 周日 … 6 = 周六）：首页的「本周工序」一直是
-  // 这么排的，日历以前写死周一，改成周日之后两边的「本周」差一天。
-  const weekStart = useWeekStart()
-  const [view, setView] = useState<ViewMode>('week')
-  // Anchor is a day KEY in the active zone. Week view navigates by whole weeks
-  // anchored on the user's week-start day; month view by month keys; agenda by
-  // the current week.
-  const [weekKey, setWeekKey] = useState(() => weekStartKeyOf(todayKeyInZone(zone), weekStart))
-  const [monthKey, setMonthKey] = useState(() => monthKeyOf(todayKeyInZone(zone)))
-  // 月视图折叠的日程：点「+N 展开」把它单独摊开，不用切视图再重新定位到那天。
-  const [expandedDay, setExpandedDay] = useState<{ key: string; events: CalendarEvent[] } | null>(null)
+  const qc = useQueryClient()
+  const now = new Date()
+  const [viewMode, setViewMode] = useState<'agenda' | 'month'>('agenda')
+  const [monthDate, setMonthDate] = useState<Date>(() => new Date(now.getFullYear(), now.getMonth(), 1))
+  const [selectedDate, setSelectedDate] = useState<string>(() => defaultSelectedDate(monthDate))
 
-  // Fetch window (instants) computed from the anchor keys. The boundary keys
-  // are user-zone calendar days; their instants are the user's local midnights
-  // (dayToInstant), so the server's AT TIME ZONE comparisons line up.
-  const { from, to } = useMemo(() => {
-    const instantOf = (key: string): Date => {
-      const ms = dayToInstant(key, zone)
-      return new Date(ms ?? Date.parse(`${key}T00:00:00Z`))
-    }
-    if (view === 'week') {
-      return { from: instantOf(weekKey), to: instantOf(addDaysToKey(weekKey, 7)) }
-    }
-    if (view === 'month') {
-      const gridStart = weekStartKeyOf(monthKey, weekStart)
-      return { from: instantOf(gridStart), to: instantOf(addDaysToKey(gridStart, 42)) }
-    }
-    // agenda: current Monday week −90d … +30d, computed as pure day keys in
-    // the user zone and converted to user-local-midnight instants — the window
-    // must never be derived from the browser zone (that drifted the `to` edge
-    // and silently cut +29/+30-day events).
-    const anchor = weekStartKeyOf(todayKeyInZone(zone), weekStart)
-    const { fromKey, toKey } = agendaWindowKeys(anchor)
-    return { from: instantOf(fromKey), to: instantOf(toKey) }
-  }, [view, weekKey, monthKey, zone, weekStart])
+  const startOfMonth = useMemo(
+    () => new Date(monthDate.getFullYear(), monthDate.getMonth(), 1),
+    [monthDate],
+  )
+  const fromIso = useMemo(() => new Date(startOfMonth.getTime() - 7 * DAY_MS).toISOString(), [startOfMonth])
+  const toIso = useMemo(
+    () =>
+      new Date(new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 1).getTime() + 7 * DAY_MS).toISOString(),
+    [monthDate],
+  )
 
-  // 偏好是异步到的（首屏先用默认的周一），拿到之后把锚点挪到正确的起始日，否则
-  // 首屏那一周会停在周一开头、和表头标签对不上。
-  //
-  // 重新锚定到「今天所在的那一周」，而不是拿旧锚点原地换算：周一起始的本周与
-  // 周日起始的本周本来就是两个不同的区间（周日那天分属两边），拿旧锚点换算会把
-  // 人送到上一周去——首屏尤其明显，一进日历就看不到今天。
-  useEffect(() => {
-    setWeekKey(weekStartKeyOf(todayKeyInZone(zone), weekStart))
-  }, [weekStart, zone])
-
-  const q = useQuery({
-    queryKey: ['calendar', view, from.toISOString(), to.toISOString()],
+  const calendarQuery = useQuery({
+    queryKey: qk.calendar(`${fromIso}_${toIso}`),
     queryFn: () =>
-      api.get<{ items: CalendarEvent[] }>(
-        `/api/v1/calendar?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
+      api.get<{ items: CalendarItem[] }>(
+        pageUrl('/api/calendar', { query: { from: fromIso, to: toIso } }),
       ),
-    staleTime: 30_000,
   })
+  const items = useMemo(() => sortByStartsAt(calendarQuery.data?.items ?? []), [calendarQuery.data])
 
-  const events = q.data?.items ?? []
-  const calState = queryListState(q)
+  const byLocalDate = useMemo(() => {
+    const map = new Map<string, CalendarItem[]>()
+    for (const item of items) {
+      const key = localDateKey(new Date(item.startsAt))
+      const list = map.get(key)
+      if (list) list.push(item)
+      else map.set(key, [item])
+    }
+    return map
+  }, [items])
 
-  const weeks = useMemo(
-    () => (view === 'month' ? monthGrid(events, monthKey, zone, weekStart) : []),
-    [view, events, monthKey, zone, weekStart],
-  )
-  const days = useMemo(() => (view === 'week' ? weekColumns(events, weekKey, zone) : []), [view, events, weekKey, zone])
-  const agendaGroups = useMemo(() => (view === 'agenda' ? agenda(events, new Date(), zone) : []), [view, events, zone])
+  const monthCells = useMemo(() => {
+    const firstWeekdayMon = (startOfMonth.getDay() + 6) % 7
+    const gridStart = new Date(startOfMonth.getFullYear(), startOfMonth.getMonth(), 1 - firstWeekdayMon)
+    return Array.from({ length: 42 }, (_, i) => {
+      const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i)
+      return { date: d, key: localDateKey(d), inMonth: d.getMonth() === monthDate.getMonth() }
+    })
+  }, [startOfMonth, monthDate])
 
-  const navTitle =
-    view === 'week'
-      ? `${fmtMonthKey(weekKey)} ${weekKey.slice(8, 10)} 日起`
-      : view === 'month'
-        ? fmtMonthKey(monthKey)
-        : '议程 · 近 90 天 → 未来 30 天'
-  const steps = stepLabels(view)
-
-  const shiftMonth = (k: string, n: number): string => {
-    const y = Number(k.slice(0, 4))
-    const m = Number(k.slice(5, 7)) + n
-    const ny = y + Math.floor((m - 1) / 12)
-    const nm = ((m - 1) % 12 + 12) % 12 + 1
-    return `${ny}-${String(nm).padStart(2, '0')}-01`
+  const shiftMonth = (delta: number) => {
+    const next = new Date(monthDate.getFullYear(), monthDate.getMonth() + delta, 1)
+    setMonthDate(next)
+    setSelectedDate(defaultSelectedDate(next))
   }
-  const goPrev = () => {
-    if (view === 'week') setWeekKey((k) => addDaysToKey(k, -7))
-    else if (view === 'month') setMonthKey((k) => shiftMonth(k, -1))
+
+  const backToCurrentMonth = () => {
+    const n = new Date()
+    setMonthDate(new Date(n.getFullYear(), n.getMonth(), 1))
+    setSelectedDate(localDateKey(n))
   }
-  const goNext = () => {
-    if (view === 'week') setWeekKey((k) => addDaysToKey(k, 7))
-    else if (view === 'month') setMonthKey((k) => shiftMonth(k, 1))
+
+  const [, selectedMonthNum, selectedDayNum] = selectedDate.split('-').map(Number)
+  const selectedDayItems = byLocalDate.get(selectedDate) ?? []
+
+  // ---- Reminders ----
+  const remindersQuery = useQuery({
+    queryKey: qk.reminders,
+    queryFn: () => fetchAllPages<Reminder>('/api/reminders', { limit: 200 }),
+  })
+  const reminders = remindersQuery.data ?? []
+
+  const applicationsQuery = useQuery({
+    queryKey: qk.applications(),
+    queryFn: () => fetchAllPages<Application>('/api/applications', { limit: 200 }),
+  })
+  const companyById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const app of applicationsQuery.data ?? []) map.set(app.id, app.company)
+    return map
+  }, [applicationsQuery.data])
+
+  const poolQuery = useQuery({
+    queryKey: ['calendar', 'reminder-pool'],
+    queryFn: async () => (await api.get<{ items: CalendarItem[] }>('/api/calendar')).items ?? [],
+  })
+  const pool = useMemo(() => {
+    const map = new Map<string, CalendarItem>()
+    for (const i of poolQuery.data ?? []) map.set(i.eventId, i)
+    for (const i of items) map.set(i.eventId, i)
+    return sortByStartsAt([...map.values()])
+  }, [poolQuery.data, items])
+
+  const [selectedEventId, setSelectedEventId] = useState('')
+  const [leadSeconds, setLeadSeconds] = useState(3600)
+  const [leadTouched, setLeadTouched] = useState(false)
+  const prefsQuery = useQuery({
+    queryKey: qk.preferences,
+    queryFn: () => api.get<Preferences>('/api/preferences'),
+  })
+  useEffect(() => {
+    if (!leadTouched && prefsQuery.data && isValidLead(prefsQuery.data.defaultReminderLeadSeconds)) {
+      setLeadSeconds(prefsQuery.data.defaultReminderLeadSeconds)
+    }
+  }, [prefsQuery.data, leadTouched])
+  const createLeadOptions = LEAD_OPTIONS.some((o) => o.value === String(leadSeconds))
+    ? LEAD_OPTIONS
+    : [...LEAD_OPTIONS, leadOption(leadSeconds)]
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState<unknown>(null)
+  const [createNotice, setCreateNotice] = useState<string | null>(null)
+  const [listError, setListError] = useState<unknown>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!selectedEventId && pool.length > 0) setSelectedEventId(pool[0].eventId)
+  }, [selectedEventId, pool])
+
+  const refreshReminders = async () => {
+    await qc.invalidateQueries({ queryKey: qk.reminders })
+    await remindersQuery.refetch()
   }
-  const goToday = () => {
-    const today = todayKeyInZone(zone)
-    setWeekKey(weekStartKeyOf(today, weekStart))
-    setMonthKey(monthKeyOf(today))
+
+  const handleCreateReminder = async (e: FormEvent) => {
+    e.preventDefault()
+    if (saving) return
+    setCreateNotice(null)
+    if (!selectedEventId) {
+      setFormError('请先选择一场约定面试（可在申请详情的「有进展」状态下添加「与 HR 约定面试」）')
+      return
+    }
+    if (!isValidLead(leadSeconds)) {
+      setFormError('提前提醒时间需为 0–6048000 秒之间的整数')
+      return
+    }
+    setSaving(true)
+    setFormError(null)
+    try {
+      await api.post<Reminder>('/api/reminders', { eventId: selectedEventId, leadSeconds })
+      await refreshReminders()
+      setCreateNotice(
+        '已保存提醒（同一面试重复保存会覆盖并重新启用）；worker 约每 30 秒检查一次，到期后通知出现在通知页。',
+      )
+    } catch (err) {
+      setFormError(err)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const toggleReminder = async (r: Reminder, next: boolean) => {
+    setBusyId(r.id)
+    setListError(null)
+    try {
+      await api.patch(`/api/reminders/${r.id}`, { enabled: next })
+      await refreshReminders()
+    } catch (err) {
+      setListError(err)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  // ---- Edit reminder dialog ----
+  const [editingReminder, setEditingReminder] = useState<Reminder | null>(null)
+  const [editLead, setEditLead] = useState(3600)
+  const [editEnabled, setEditEnabled] = useState(true)
+  const [editSaving, setEditSaving] = useState(false)
+  const [editError, setEditError] = useState<unknown>(null)
+
+  const openEdit = (r: Reminder) => {
+    setEditLead(r.leadSeconds)
+    setEditEnabled(r.enabled)
+    setEditError(null)
+    setEditingReminder(r)
+  }
+
+  const editOptions = LEAD_OPTIONS.some((o) => Number(o.value) === editLead)
+    ? LEAD_OPTIONS
+    : [...LEAD_OPTIONS, leadOption(editLead)]
+
+  const handleEditSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!editingReminder || editSaving) return
+    if (!isValidLead(editLead)) {
+      setEditError('提前量需为 0–6048000 秒之间的整数')
+      return
+    }
+    setEditSaving(true)
+    setEditError(null)
+    try {
+      await api.patch(`/api/reminders/${editingReminder.id}`, { leadSeconds: editLead, enabled: editEnabled })
+      await refreshReminders()
+      setEditingReminder(null)
+    } catch (err) {
+      setEditError(err)
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
+  // ---- Delete reminder dialog ----
+  const [deletingReminder, setDeletingReminder] = useState<Reminder | null>(null)
+  const [deleteSaving, setDeleteSaving] = useState(false)
+  const [deleteError, setDeleteError] = useState<unknown>(null)
+
+  const handleDeleteConfirm = async () => {
+    if (!deletingReminder || deleteSaving) return
+    setDeleteSaving(true)
+    setDeleteError(null)
+    try {
+      await api.del(`/api/reminders/${deletingReminder.id}`)
+      await refreshReminders()
+      setDeletingReminder(null)
+    } catch (err) {
+      setDeleteError(err)
+    } finally {
+      setDeleteSaving(false)
+    }
   }
 
   return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <Tabs
-          items={[
-            { value: 'week', label: '周' },
-            { value: 'month', label: '月' },
-            { value: 'agenda', label: '议程' },
-          ]}
-          value={view}
-          onChange={(v) => setView(v as ViewMode)}
-          ariaLabel="日历视图"
-        />
-        <b style={{ fontSize: 15, minWidth: 150 }}>{navTitle}</b>
-        {/* 议程视图的窗口固定锚在本周，没有上下页可翻——不画按钮，好过画三个
-            点了没反应的。「今天」同理：议程本来就从今天往两边展开。 */}
-        {steps && (
-          <span style={{ display: 'flex', gap: 6 }}>
-            <Button variant="ghost" size="sm" onClick={goPrev}>
-              {steps.prev}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={goToday}>
-              今天
-            </Button>
-            <Button variant="ghost" size="sm" onClick={goNext}>
-              {steps.next}
-            </Button>
-          </span>
-        )}
-        <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>
-          已汇总面试 / 待办 / 截止 · 半开区间
-        </span>
-      </div>
+    <div className="page">
+      <PageHeader title="日历与提醒" subtitle="查看约定面试时间，并为约定面试设置提前提醒。" />
 
-      {calState === 'loading' ? (
-        <PageSpinner />
-      ) : calState === 'error' ? (
-        <Card padding="18px">
-          <ErrorText>日程加载失败</ErrorText>
-          <Button variant="secondary" size="sm" onClick={() => q.refetch()} style={{ marginTop: 10 }}>
-            重试
-          </Button>
-        </Card>
-      ) : events.length === 0 && view !== 'agenda' ? (
-        <EmptyHint>
-          <p style={{ margin: 0 }}>这个时间范围没有日程</p>
-          <p style={{ margin: 0, fontSize: 13 }}>面试、待办截止和岗位截止日期会出现在日历上。</p>
-        </EmptyHint>
-      ) : view === 'week' ? (
-        <WeekView days={days} onOpen={(id) => nav(`/apps/${id}`)} />
-      ) : view === 'month' ? (
-        <MonthView weeks={weeks} weekStart={weekStart} onOpen={(id) => nav(`/apps/${id}`)} onShowDay={setExpandedDay} />
-      ) : (
-        <AgendaView groups={agendaGroups} onOpen={(id) => nav(`/apps/${id}`)} />
-      )}
-
-      {expandedDay && (
-        <DayEventsModal
-          dayKey={expandedDay.key}
-          events={expandedDay.events}
-          zone={zone}
-          onOpen={(id) => {
-            setExpandedDay(null)
-            nav(`/apps/${id}`)
-          }}
-          onClose={() => setExpandedDay(null)}
-        />
-      )}
-    </section>
-  )
-}
-
-/**
- * 月视图「+N」的展开面板：列出这一天被折叠掉的全部日程。
- * 每行与网格里的日程条同构（公司/岗位 · 类型 · 时间），点开就进岗位详情。
- */
-function DayEventsModal({
-  dayKey,
-  events,
-  zone,
-  onOpen,
-  onClose,
-}: {
-  dayKey: string
-  events: CalendarEvent[]
-  zone?: string
-  onOpen: (id: number) => void
-  onClose: () => void
-}) {
-  const { hidden } = splitMonthCell(events)
-  const weekday = weekdayNameOf(dayKey)
-  return (
-    <Modal
-      title={`${dayKey.slice(0, 4)}-${dayKey.slice(5, 7)}-${dayKey.slice(8, 10)} ${weekday} · ${events.length} 项日程`}
-      onClose={onClose}
-      width={520}
-    >
-      <div style={{ display: 'flex', flexDirection: 'column' }}>
-        {events.map((e) => (
-          <button
-            key={`${e.kind}-${e.id}`}
-            className="panel-row"
-            onClick={() => onOpen(e.application_id)}
-            title="打开岗位详情"
-          >
-            <Dot color={toneOf(e)} />
-            <span className="grow" style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-              <span style={{ fontSize: 14, fontWeight: 500 }}>
-                {e.company_name || e.title}
-                {e.position ? (
-                  <span style={{ color: 'var(--text-muted)', fontSize: 12, fontWeight: 400 }}> · {e.position}</span>
-                ) : null}
-              </span>
-              <span className="ellipsis" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {kindLabel(e)} · {evTime(e)}
-                {e.location ? ` · ${e.location}` : ''}
-              </span>
-            </span>
-          </button>
-        ))}
-      </div>
-      {hidden.length === 0 && (
-        <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
-          这一天没有折叠的日程（网格里已全部显示）。
-        </p>
-      )}
-    </Modal>
-  )
-}
-
-/**
- * Event chip in the Industry idiom: a flat neutral body with a coloured
- * leading rule — the same tape treatment as the home week strip.
- */
-function EventChip({
-  event,
-  onOpen,
-  compact = false,
-}: {
-  event: CalendarEvent
-  onOpen: (id: number) => void
-  compact?: boolean
-}) {
-  const dimmed = event.cancelled || event.done
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(event.application_id)}
-      style={{
-        all: 'unset',
-        boxSizing: 'border-box',
-        cursor: 'pointer',
-        display: 'block',
-        width: '100%',
-        padding: compact ? '3px 5px' : '4px 6px',
-        background: 'var(--neutral-100)',
-        borderLeft: '2px solid ' + toneOf(event),
-        opacity: dimmed ? 0.55 : 1,
-        overflow: 'hidden',
-      }}
-    >
-      <span
-        style={{
-          display: 'block',
-          fontSize: 10,
-          letterSpacing: '.08em',
-          color: 'var(--neutral-700)',
-          fontVariantNumeric: 'tabular-nums',
-          lineHeight: 1.3,
-        }}
-      >
-        {kindLabel(event)} {evTime(event)}
-      </span>
-      <span
-        className="ellipsis"
-        style={{ display: 'block', fontSize: compact ? 11 : 12, fontWeight: 500, lineHeight: 1.3 }}
-      >
-        {event.company_name || event.title}
-      </span>
-    </button>
-  )
-}
-
-function WeekView({ days, onOpen }: { days: ReturnType<typeof weekColumns>; onOpen: (id: number) => void }) {
-  return (
-    <div style={{ overflowX: 'auto' }}>
-      <div className="mesh" style={{ gridTemplateColumns: 'repeat(7,minmax(130px,1fr))', minWidth: 920 }}>
-        {days.map((d) => (
-          <div
-            key={d.key}
-            style={{
-              minHeight: 340,
-              padding: '9px 9px 11px',
-              background: d.isToday ? 'var(--accent-100)' : 'var(--bg)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 11, letterSpacing: '.1em', color: 'var(--neutral-600)' }}>
-                {weekdayNameOf(d.key)}
-              </span>
-              <span
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 600,
-                  fontSize: 17,
-                  color: d.isToday ? 'var(--accent-700)' : 'var(--text)',
-                }}
-              >
-                {keyDayNum(d.key)}
-              </span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-              {d.events.length === 0 && (
-                <span style={{ fontSize: 12, color: 'var(--text-muted)', opacity: 0.7 }}>—</span>
-              )}
-              {d.events.map((e) => (
-                <EventChip key={`${e.kind}-${e.id}`} event={e} onOpen={onOpen} />
-              ))}
+      <div className="cal-layout">
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2 className="panel-title">{monthDate.getFullYear()} 年 {monthDate.getMonth() + 1} 月</h2>
+            <p className="panel-subtitle">
+              日历只展示「与 HR 约定面试」的开始时间（收到邀请时间 ≠ 与 HR 约定时间 ≠ 实际完成面试时间）。
+            </p>
+          </div>
+          <div className="panel-actions">
+            <div className="row">
+              <Button type="button" size="sm" variant="secondary" onClick={() => shiftMonth(-1)}>
+                上个月
+              </Button>
+              <Button type="button" size="sm" variant="secondary" onClick={backToCurrentMonth}>
+                回到本月
+              </Button>
+              <Button type="button" size="sm" variant="secondary" onClick={() => shiftMonth(1)}>
+                下个月
+              </Button>
             </div>
           </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function MonthView({
-  weeks,
-  weekStart,
-  onOpen,
-  onShowDay,
-}: {
-  weeks: ReturnType<typeof monthGrid>
-  /** 表头的 7 个星期名要跟网格同一个起始日，否则整排标签错位。 */
-  weekStart: number
-  onOpen: (id: number) => void
-  /** 展平折叠的日程：月视图同日超过 3 项时「+N」可点，弹出当日全部日程。 */
-  onShowDay: (cell: { key: string; events: CalendarEvent[] }) => void
-}) {
-  return (
-    <div className="mesh" style={{ gridTemplateColumns: 'repeat(7,minmax(0,1fr))' }}>
-      {weekdayLabels(weekStart).map((d) => (
-        <div
-          key={d}
-          className="micro"
-          style={{ background: 'var(--neutral-100)', padding: '6px 9px', letterSpacing: '.14em' }}
-        >
-          {d}
         </div>
-      ))}
-      {weeks.flatMap((row, wi) =>
-        row.map((cell, ci) => (
-          <div
-            key={`${wi}-${ci}`}
-            style={{
-              minHeight: 104,
-              padding: '7px 8px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4,
-              background: cell.inMonth ? 'var(--bg)' : 'var(--neutral-100)',
-              opacity: cell.inMonth ? 1 : 0.6,
-            }}
-          >
-            <span
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 600,
-                fontSize: 15,
-                color: cell.isToday ? 'var(--accent-700)' : 'var(--text)',
+
+        <div className="stack">
+          <div>
+            <Tabs
+              items={[
+                { value: 'agenda', label: '议程' },
+                { value: 'month', label: '月视图' },
+              ]}
+              value={viewMode}
+              onChange={(v) => setViewMode(v === 'month' ? 'month' : 'agenda')}
+              ariaLabel="日历视图切换"
+            />
+          </div>
+
+          {calendarQuery.isPending ? (
+            <PageSpinner />
+          ) : calendarQuery.isError ? (
+            <ErrorBanner error={calendarQuery.error} onRetry={() => void calendarQuery.refetch()} />
+          ) : viewMode === 'agenda' ? (
+            items.length === 0 ? (
+              <EmptyState
+                title="所选范围内暂无约定面试"
+                description="在与 HR 约定面试时间后，可将面试添加为「与 HR 约定面试」事件。"
+                action={<Link to="/applications">去申请详情记录约定面试</Link>}
+              />
+            ) : (
+              <InterviewList items={items} />
+            )
+          ) : (
+            <div className="stack">
+              <div className="cal-month-grid" role="group" aria-label="月视图日期选择">
+                {WEEKDAYS.map((w) => (
+                  <div key={w} className="cal-weekday">
+                    {w}
+                  </div>
+                ))}
+                {monthCells.map((cell) => {
+                  const count = byLocalDate.get(cell.key)?.length ?? 0
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      className={'cal-day' + (cell.inMonth ? '' : ' cal-day-outside')}
+                      aria-label={`选择 ${cell.key}，${count} 场约定面试`}
+                      aria-pressed={cell.key === selectedDate}
+                      onClick={() => setSelectedDate(cell.key)}
+                    >
+                      <span>{cell.date.getDate()}</span>
+                      {count > 0 && (
+                        <span className="cal-count-pill" aria-hidden="true">
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="stack-sm">
+                <h3 style={{ margin: 0, fontSize: 15 }}>
+                  所选日期 {selectedMonthNum} 月 {selectedDayNum} 日的约定面试（{selectedDayItems.length} 场）
+                </h3>
+                {selectedDayItems.length === 0 ? (
+                  <p className="muted small" style={{ margin: 0 }}>
+                    所选日期暂无约定面试。
+                  </p>
+                ) : (
+                  <InterviewList items={selectedDayItems} />
+                )}
+              </div>
+
+              <div className="stack-sm">
+                <h3 style={{ margin: 0, fontSize: 15 }}>本月（所选范围）全部约定面试</h3>
+                {items.length === 0 ? (
+                  <p className="muted small" style={{ margin: 0 }}>
+                    所选范围内暂无约定面试。
+                  </p>
+                ) : (
+                  <InterviewList items={items} />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2 className="panel-title">面试提醒</h2>
+            <p className="panel-subtitle">
+              提醒只能挂在「与 HR 约定面试」事件上。保存或修改提醒后，后台 worker 约每 30 秒轮询一次，到期后生成通知，保存提醒不会立刻弹出通知。
+            </p>
+          </div>
+        </div>
+
+        <div className="stack">
+          {poolQuery.isError && (
+            <ErrorBanner error={poolQuery.error} onRetry={() => void poolQuery.refetch()} />
+          )}
+
+          <form className="form-stack" onSubmit={(e) => void handleCreateReminder(e)}>
+            <ErrorBanner error={formError} />
+            {createNotice && <NoticeBanner tone="success">{createNotice}</NoticeBanner>}
+            <Select
+              label="选择约定面试"
+              required
+              value={selectedEventId}
+              onChange={(e) => {
+                setSelectedEventId(e.target.value)
+                setFormError(null)
               }}
-            >
-              {keyDayNum(cell.key)}
-            </span>
-            {splitMonthCell(cell.events).shown.map((e) => (
-              <EventChip key={`${e.kind}-${e.id}`} event={e} onOpen={onOpen} compact />
-            ))}
-            {splitMonthCell(cell.events).hidden.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onShowDay({ key: cell.key, events: cell.events })}
-                title={`展开这一天的全部 ${cell.events.length} 项日程`}
-                style={{
-                  all: 'unset',
-                  cursor: 'pointer',
-                  fontSize: 10,
-                  color: 'var(--accent-700)',
-                  padding: '1px 2px',
-                  alignSelf: 'flex-start',
-                }}
-              >
-                +{splitMonthCell(cell.events).hidden.length} 展开
-              </button>
+              options={[
+                { value: '', label: pool.length ? '请选择一场约定面试' : '当前暂无约定面试' },
+                ...pool.map((i) => ({
+                  value: i.eventId,
+                  label: `${i.company} · ${i.position} · ${formatDateTime(i.startsAt)}`,
+                })),
+              ]}
+            />
+            <Select
+              label="提前提醒时间"
+              value={String(leadSeconds)}
+              onChange={(e) => {
+                setLeadTouched(true)
+                setLeadSeconds(Number(e.target.value))
+              }}
+              options={createLeadOptions}
+            />
+            <div className="form-actions">
+              <Button type="submit" disabled={saving}>
+                {saving ? '保存中…' : '保存提醒'}
+              </Button>
+            </div>
+          </form>
+
+          <div className="hairline-top stack-sm">
+            {remindersQuery.isPending ? (
+              <PageSpinner />
+            ) : remindersQuery.isError ? (
+              <ErrorBanner error={remindersQuery.error} onRetry={() => void remindersQuery.refetch()} />
+            ) : (
+              <>
+                <ErrorBanner error={listError} />
+                {reminders.length === 0 ? (
+                  <EmptyState title="暂无面试提醒" description="在上方选择一场约定面试并保存提醒。" />
+                ) : (
+                  <ul className="entity-list">
+                    {reminders.map((r) => (
+                      <li key={r.id} className="entity-row">
+                        <div className="entity-main">
+                          <div className="entity-title-line">
+                            <Link to={`/applications/${r.applicationId}`} style={{ fontWeight: 600 }}>
+                              {companyById.get(r.applicationId) ?? '查看申请'}
+                            </Link>
+                            <Link to={`/applications/${r.applicationId}`} className="small">
+                              申请详情
+                            </Link>
+                          </div>
+                          <div className="cal-reminder-meta">
+                            <span>
+                              提醒时间：{formatDateTime(r.remindAt)}{' '}
+                              <span className="small muted">= 面试时间减去提前量</span>
+                            </span>
+                            <span>提前量：{leadSecondsLabel(r.leadSeconds)}</span>
+                            <span>
+                              状态：{r.sentAt ? `已于 ${formatDateTime(r.sentAt)} 触发` : '待触发'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="entity-actions">
+                          <Switch
+                            label={r.enabled ? '启用中' : '已停用'}
+                            checked={r.enabled}
+                            onChange={(next) => void toggleReminder(r, next)}
+                            disabled={busyId === r.id}
+                          />
+                          <Button size="sm" variant="secondary" onClick={() => openEdit(r)}>
+                            修改
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            style={{ color: 'var(--danger)' }}
+                            onClick={() => {
+                              setDeleteError(null)
+                              setDeletingReminder(r)
+                            }}
+                          >
+                            删除
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
             )}
           </div>
-        )),
-      )}
-    </div>
-  )
-}
+        </div>
+      </section>
+      </div>
 
-function AgendaView({ groups, onOpen }: { groups: Array<{ title: string; items: CalendarEvent[] }>; onOpen: (id: number) => void }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {groups.length === 0 && (
-        <EmptyHint>
-          <p style={{ margin: 0 }}>近期没有日程</p>
-        </EmptyHint>
-      )}
-      {groups.map((g) => (
-        <Card key={g.title} padding={0}>
-          <div className="panel-head">
-            <PanelTitle>{g.title}</PanelTitle>
-            <Num color="var(--text-muted)">{g.items.length}</Num>
-          </div>
-          {g.items.map((e) => (
-            <button key={`${e.kind}-${e.id}`} className="panel-row" onClick={() => onOpen(e.application_id)}>
-              <Dot color={toneOf(e)} />
-              <span className="grow" style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                <span style={{ fontSize: 14, fontWeight: 500 }}>
-                  {e.company_name || e.title}
-                  <span style={{ color: 'var(--text-muted)', fontSize: 12, fontWeight: 400 }}>
-                    {' '}
-                    · {e.position}
-                  </span>
-                </span>
-                <span className="ellipsis" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {kindLabel(e)} · {evTime(e)}
-                  {e.location ? ` · ${e.location}` : ''}
-                </span>
-              </span>
-            </button>
-          ))}
-        </Card>
-      ))}
+      <Dialog
+        open={editingReminder !== null}
+        title="修改提醒"
+        width={480}
+        onClose={() => {
+          if (!editSaving) setEditingReminder(null)
+        }}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setEditingReminder(null)} disabled={editSaving}>
+              取消
+            </Button>
+            <Button type="submit" form="cal-edit-reminder-form" disabled={editSaving}>
+              {editSaving ? '保存中…' : '保存'}
+            </Button>
+          </>
+        }
+      >
+        <form id="cal-edit-reminder-form" className="form-stack" onSubmit={(e) => void handleEditSubmit(e)}>
+          <ErrorBanner error={editError} />
+          <Select
+            label="提前量"
+            value={String(editLead)}
+            onChange={(e) => setEditLead(Number(e.target.value))}
+            options={editOptions}
+          />
+          <Switch label="启用此提醒" checked={editEnabled} onChange={setEditEnabled} />
+        </form>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deletingReminder !== null}
+        title="删除提醒"
+        description="确定删除这条面试提醒吗？删除后不再触发对应通知。"
+        loading={deleteSaving}
+        error={deleteError}
+        onConfirm={() => void handleDeleteConfirm()}
+        onClose={() => {
+          if (!deleteSaving) setDeletingReminder(null)
+        }}
+      />
     </div>
   )
 }

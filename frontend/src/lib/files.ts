@@ -1,19 +1,34 @@
-/** 附件类别：与后端 files.category 白名单一致（backend internal/files/transport/http.go）。 */
-export const FILE_CATEGORIES: Array<{ key: string; label: string }> = [
-  { key: 'resume', label: '简历' },
-  { key: 'cover_letter', label: '求职信' },
-  { key: 'portfolio', label: '作品集' },
-  { key: 'other', label: '其它' },
-]
+import type { Attachment } from './types'
 
-export function categoryLabel(key: string): string {
-  return FILE_CATEGORIES.find((c) => c.key === key)?.label ?? '其它'
+export const MAX_FILE_BYTES = 20 * 1024 * 1024
+export const ALLOWED_EXTENSIONS = ['.pdf', '.txt', '.md', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.webp']
+
+export function previewUrl(fileId: string): string {
+  return `/api/files/${encodeURIComponent(fileId)}/preview`
 }
 
-/** 按文件名猜类别；猜不出回退 resume。仅用于上传前的初始选中，行内可随时改。 */
-export function guessCategory(name: string): string {
-  if (/cover[_ -]?letter|求职信/i.test(name)) return 'cover_letter'
-  if (/portfolio|作品集/i.test(name)) return 'portfolio'
-  if (/jd|职位描述|岗位描述/i.test(name)) return 'other'
-  return 'resume'
+export function downloadUrl(fileId: string): string {
+  return `/api/files/${encodeURIComponent(fileId)}/download`
+}
+
+export type PreviewKind = 'pdf' | 'image' | 'text' | 'unsupported'
+
+export function previewKind(file: Pick<Attachment, 'filename' | 'contentType'>): PreviewKind {
+  const base = (file.contentType || '').split(';')[0].trim().toLowerCase()
+  const ext = file.filename.slice(file.filename.lastIndexOf('.')).toLowerCase()
+  if (base === 'application/pdf' || ext === '.pdf') return 'pdf'
+  if (['image/png', 'image/jpeg', 'image/webp'].includes(base) || ['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+    return 'image'
+  }
+  if (['text/plain', 'text/markdown'].includes(base) || ext === '.txt' || ext === '.md') return 'text'
+  return 'unsupported'
+}
+
+/** Client-side pre-check for UX; backend still validates magic bytes and size. */
+export function validateFileCandidate(file: { name: string; size: number }): string | null {
+  if (file.size <= 0) return `文件「${file.name}」为空文件`
+  if (file.size > MAX_FILE_BYTES) return `文件「${file.name}」超过 20 MiB 大小上限`
+  const lower = file.name.toLowerCase()
+  const ok = ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext))
+  return ok ? null : `文件「${file.name}」类型不支持，允许：${ALLOWED_EXTENSIONS.join(' ')}`
 }

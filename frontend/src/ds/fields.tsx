@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import type { ControlSize } from './Button'
 import { CONTROL_HEIGHTS as HEIGHTS, FIELD_RESET, labelStyle, shellStyle } from './fieldShell'
 
@@ -8,8 +8,14 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
   invalid?: boolean
   iconLeft?: ReactNode
   hint?: ReactNode
+  error?: ReactNode
   fullWidth?: boolean
   shellStyleOverride?: CSSProperties
+}
+
+function describedBy(hint: ReactNode, error: ReactNode, hintId: string, errId: string): string | undefined {
+  const ids = [hint ? hintId : '', error ? errId : ''].filter(Boolean)
+  return ids.length ? ids.join(' ') : undefined
 }
 
 export function Input({
@@ -19,90 +25,173 @@ export function Input({
   disabled = false,
   iconLeft,
   hint,
+  error,
   fullWidth = true,
   shellStyleOverride,
   style,
+  id,
+  required,
+  onFocus,
+  onBlur,
   ...rest
 }: InputProps) {
+  const autoId = useId()
+  const inputId = id ?? autoId
+  const hintId = `${inputId}-hint`
+  const errId = `${inputId}-error`
   const [focus, setFocus] = useState(false)
+  const hasError = Boolean(invalid || error)
+
   return (
-    <label
+    <div
+      className="ds-field"
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 'var(--space-2)',
+        gap: 'var(--space-1)',
         width: fullWidth ? '100%' : undefined,
-        opacity: disabled ? 0.5 : 1,
+        minWidth: 0,
+        opacity: disabled ? 0.6 : 1,
         ...style,
       }}
     >
-      {label && <span style={labelStyle()}>{label}</span>}
+      {label && (
+        <label htmlFor={inputId} style={labelStyle()}>
+          {label}
+          {required && (
+            <span aria-hidden="true" style={{ color: 'var(--danger)' }}>
+              {' '}
+              *
+            </span>
+          )}
+        </label>
+      )}
       <span
+        className="ds-control-shell"
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 'var(--space-2)',
           height: HEIGHTS[size],
           padding: '0 10px',
-          ...shellStyle(focus, invalid),
+          ...shellStyle(focus, hasError),
           ...shellStyleOverride,
         }}
       >
         {iconLeft}
         <input
+          id={inputId}
           disabled={disabled}
-          onFocus={() => setFocus(true)}
-          onBlur={() => setFocus(false)}
+          required={required}
+          aria-invalid={hasError ? true : undefined}
+          aria-describedby={describedBy(hint, error, hintId, errId)}
+          onFocus={(e) => {
+            setFocus(true)
+            onFocus?.(e)
+          }}
+          onBlur={(e) => {
+            setFocus(false)
+            onBlur?.(e)
+          }}
           style={FIELD_RESET}
           {...rest}
         />
       </span>
       {hint && (
-        <span
-          style={{
-            font: 'var(--type-caption)',
-            fontWeight: 400,
-            color: invalid ? 'var(--danger)' : 'var(--text-muted)',
-          }}
-        >
+        <span id={hintId} style={{ font: 'var(--type-caption)', fontWeight: 400, color: 'var(--text-muted)' }}>
           {hint}
         </span>
       )}
-    </label>
+      {error && (
+        <span id={errId} style={{ font: 'var(--type-caption)', fontWeight: 500, color: 'var(--danger)' }}>
+          {error}
+        </span>
+      )}
+    </div>
   )
 }
 
 export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: ReactNode
   hint?: ReactNode
+  error?: ReactNode
   invalid?: boolean
 }
 
-export function Textarea({ label, hint, invalid = false, disabled, style, ...rest }: TextareaProps) {
+export function Textarea({
+  label,
+  hint,
+  error,
+  invalid = false,
+  disabled,
+  style,
+  id,
+  required,
+  onFocus,
+  onBlur,
+  ...rest
+}: TextareaProps) {
+  const autoId = useId()
+  const inputId = id ?? autoId
+  const hintId = `${inputId}-hint`
+  const errId = `${inputId}-error`
   const [focus, setFocus] = useState(false)
+  const hasError = Boolean(invalid || error)
+
   return (
-    <label
+    <div
+      className="ds-field"
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 'var(--space-2)',
+        gap: 'var(--space-1)',
         width: '100%',
-        opacity: disabled ? 0.5 : 1,
+        minWidth: 0,
+        opacity: disabled ? 0.6 : 1,
         ...style,
       }}
     >
-      {label && <span style={labelStyle()}>{label}</span>}
-      <span style={{ display: 'flex', padding: '8px 10px', ...shellStyle(focus, invalid) }}>
+      {label && (
+        <label htmlFor={inputId} style={labelStyle()}>
+          {label}
+          {required && (
+            <span aria-hidden="true" style={{ color: 'var(--danger)' }}>
+              {' '}
+              *
+            </span>
+          )}
+        </label>
+      )}
+      <span className="ds-control-shell" style={{ display: 'flex', padding: '8px 10px', ...shellStyle(focus, hasError) }}>
         <textarea
+          id={inputId}
           disabled={disabled}
-          onFocus={() => setFocus(true)}
-          onBlur={() => setFocus(false)}
-          style={{ ...FIELD_RESET, resize: 'vertical', lineHeight: 1.5 }}
+          required={required}
+          aria-invalid={hasError ? true : undefined}
+          aria-describedby={describedBy(hint, error, hintId, errId)}
+          onFocus={(e) => {
+            setFocus(true)
+            onFocus?.(e)
+          }}
+          onBlur={(e) => {
+            setFocus(false)
+            onBlur?.(e)
+          }}
+          style={{ ...FIELD_RESET, resize: 'vertical', lineHeight: 1.5, minHeight: 84 }}
           {...rest}
         />
       </span>
-      {hint && <span style={{ font: 'var(--type-caption)', fontWeight: 400, color: 'var(--text-muted)' }}>{hint}</span>}
-    </label>
+      {hint && (
+        <span id={hintId} style={{ font: 'var(--type-caption)', fontWeight: 400, color: 'var(--text-muted)' }}>
+          {hint}
+        </span>
+      )}
+      {error && (
+        <span id={errId} style={{ font: 'var(--type-caption)', fontWeight: 500, color: 'var(--danger)' }}>
+          {error}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -113,6 +202,9 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
   options: SelectOption[]
   size?: ControlSize
   fullWidth?: boolean
+  invalid?: boolean
+  hint?: ReactNode
+  error?: ReactNode
 }
 
 export function Select({
@@ -121,43 +213,83 @@ export function Select({
   size = 'md',
   disabled = false,
   fullWidth = true,
+  invalid = false,
+  hint,
+  error,
   style,
+  id,
+  required,
+  onFocus,
+  onBlur,
   children,
   ...rest
 }: SelectProps) {
+  const autoId = useId()
+  const inputId = id ?? autoId
+  const hintId = `${inputId}-hint`
+  const errId = `${inputId}-error`
   const [focus, setFocus] = useState(false)
+  const hasError = Boolean(invalid || error)
+
   return (
-    <label
+    <div
+      className="ds-field"
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 'var(--space-2)',
+        gap: 'var(--space-1)',
         width: fullWidth ? '100%' : undefined,
-        opacity: disabled ? 0.5 : 1,
+        minWidth: 0,
+        opacity: disabled ? 0.6 : 1,
         ...style,
       }}
     >
-      {label && <span style={labelStyle()}>{label}</span>}
+      {label && (
+        <label htmlFor={inputId} style={labelStyle()}>
+          {label}
+          {required && (
+            <span aria-hidden="true" style={{ color: 'var(--danger)' }}>
+              {' '}
+              *
+            </span>
+          )}
+        </label>
+      )}
       <span
+        className="ds-control-shell"
         style={{
           position: 'relative',
           display: 'flex',
           alignItems: 'center',
           height: HEIGHTS[size],
-          ...shellStyle(focus, false),
+          ...shellStyle(focus, hasError),
         }}
       >
         <select
+          id={inputId}
           disabled={disabled}
-          onFocus={() => setFocus(true)}
-          onBlur={() => setFocus(false)}
+          required={required}
+          aria-invalid={hasError ? true : undefined}
+          aria-describedby={describedBy(hint, error, hintId, errId)}
+          onFocus={(e) => {
+            setFocus(true)
+            onFocus?.(e)
+          }}
+          onBlur={(e) => {
+            setFocus(false)
+            onBlur?.(e)
+          }}
           style={{
-            all: 'unset',
             flex: 1,
-            padding: '0 var(--space-8) 0 10px',
+            minWidth: 0,
+            height: '100%',
+            border: 0,
+            background: 'transparent',
+            padding: '0 28px 0 10px',
             font: 'var(--type-body-sm)',
             color: 'var(--text)',
-            cursor: 'pointer',
+            cursor: disabled ? 'default' : 'pointer',
+            outline: 'none',
           }}
           {...rest}
         >
@@ -172,27 +304,26 @@ export function Select({
             )
           })}
         </select>
-        <span
-          aria-hidden
-          style={{
-            position: 'absolute',
-            right: 10,
-            color: 'var(--text-muted)',
-            fontSize: 10,
-            pointerEvents: 'none',
-          }}
-        >
+        <span aria-hidden style={{ position: 'absolute', right: 10, color: 'var(--text-muted)', fontSize: 10, pointerEvents: 'none' }}>
           ▾
         </span>
       </span>
-    </label>
+      {hint && (
+        <span id={hintId} style={{ font: 'var(--type-caption)', fontWeight: 400, color: 'var(--text-muted)' }}>
+          {hint}
+        </span>
+      )}
+      {error && (
+        <span id={errId} style={{ font: 'var(--type-caption)', fontWeight: 500, color: 'var(--danger)' }}>
+          {error}
+        </span>
+      )}
+    </div>
   )
 }
 
 export interface SwitchProps {
-  /** Rendered next to the track. Omit when the row already carries a label. */
   label?: ReactNode
-  /** Accessible name — required when `label` is omitted or is not plain text. */
   ariaLabel?: string
   checked?: boolean
   onChange?: (next: boolean) => void
@@ -202,54 +333,55 @@ export interface SwitchProps {
 
 export function Switch({ label, ariaLabel, checked = false, onChange, disabled = false, style }: SwitchProps) {
   return (
-    <label
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
+      disabled={disabled}
+      onClick={() => onChange?.(!checked)}
+      className="ds-switch"
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 'var(--space-3)',
+        gap: 'var(--space-2)',
+        padding: 0,
+        border: 0,
+        background: 'transparent',
+        color: 'var(--text)',
         cursor: disabled ? 'default' : 'pointer',
         opacity: disabled ? 0.5 : 1,
         font: 'var(--type-body-sm)',
-        color: 'var(--text)',
         ...style,
       }}
     >
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
-        disabled={disabled}
-        onClick={() => onChange?.(!checked)}
+      <span
+        aria-hidden="true"
         style={{
-          all: 'unset',
-          boxSizing: 'border-box',
-          width: 42,
+          width: 38,
           height: 22,
           flex: '0 0 auto',
           borderRadius: 0,
           display: 'flex',
           alignItems: 'center',
           justifyContent: checked ? 'flex-end' : 'flex-start',
-          cursor: 'inherit',
-          background: checked ? 'var(--accent-100)' : 'transparent',
+          background: checked ? 'var(--accent-100)' : 'var(--surface-thin)',
           border: '1px solid ' + (checked ? 'var(--accent)' : 'var(--border)'),
-          transition: 'background var(--dur-base) var(--ease-glass)',
+          transition: 'var(--transition-control)',
         }}
       >
         <span
           style={{
             display: 'block',
-            width: 16,
-            height: 16,
-            margin: '0 2px',
-            background: checked ? 'var(--accent)' : 'var(--neutral-400)',
-            transition: 'background var(--dur-base) var(--ease-glass)',
+            width: 14,
+            height: 14,
+            margin: '0 3px',
+            background: checked ? 'var(--accent)' : 'var(--neutral-500)',
           }}
         />
-      </button>
-      {label}
-    </label>
+      </span>
+      {label && <span>{label}</span>}
+    </button>
   )
 }
 
@@ -262,49 +394,30 @@ export interface CheckboxProps {
   style?: CSSProperties
 }
 
-export function Checkbox({ label, checked = false, onChange, disabled = false, style, ...rest }: CheckboxProps) {
+export function Checkbox({ label, checked = false, onChange, disabled = false, 'aria-label': ariaLabel, style }: CheckboxProps) {
   return (
     <label
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 'var(--space-3)',
+        gap: 'var(--space-2)',
         cursor: disabled ? 'default' : 'pointer',
-        opacity: disabled ? 0.5 : 1,
+        opacity: disabled ? 0.6 : 1,
         font: 'var(--type-body-sm)',
         color: 'var(--text)',
-        position: 'relative',
+        minHeight: 28,
         ...style,
       }}
     >
-      <span
-        aria-hidden
-        style={{
-          width: 18,
-          height: 18,
-          flex: '0 0 auto',
-          borderRadius: 0,
-          display: 'grid',
-          placeItems: 'center',
-          background: checked ? 'var(--accent)' : 'transparent',
-          border: '1px solid ' + (checked ? 'var(--accent)' : 'var(--neutral-500)'),
-          color: 'var(--text-on-accent)',
-          fontSize: 12,
-          lineHeight: 1,
-          transition: 'var(--transition-control)',
-        }}
-      >
-        {checked ? '✓' : ''}
-      </span>
       <input
         type="checkbox"
         checked={checked}
         disabled={disabled}
+        aria-label={ariaLabel}
         onChange={(e) => onChange?.(e.target.checked)}
-        style={{ position: 'absolute', opacity: 0, width: 0, height: 0 }}
-        {...rest}
+        style={{ width: 16, height: 16, accentColor: 'var(--accent)', margin: 0, flex: '0 0 auto' }}
       />
-      {label}
+      {label && <span>{label}</span>}
     </label>
   )
 }

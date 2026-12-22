@@ -1,260 +1,291 @@
-import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, ApiError, fmtDate } from '../../lib/api'
-import { queryListState } from '../../lib/queryState'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
+import { Button, Dialog, Input, Textarea } from '../../ds'
+import { ConfirmDialog, EmptyState, ErrorBanner, PageHeader, PageSpinner } from '../../components/ui'
+import { api, fetchAllPages } from '../../lib/api'
+import { formatDateTime } from '../../lib/datetime'
+import { qk } from '../../lib/keys'
 import type { Snippet } from '../../lib/types'
-import { Button, Card, Dialog, IconButton, Input, Tag, Textarea } from '../../ds'
-import { Icon } from '../../components/Icon'
-import { ConfirmDialog, EmptyHint, ErrorText, Num, PageSpinner, Spinner } from '../../components/ui'
-import { ALL_CATEGORIES, copyText, filterSnippets, snippetCategories } from './filter'
 
-export const SNIPPETS_KEY = ['snippets']
-
-/** Shared list query — the ⌘K palette reads the same cache. */
-export function useSnippets(enabled = true) {
-  return useQuery({
-    queryKey: SNIPPETS_KEY,
-    queryFn: () => api.get<{ items: Snippet[] }>('/api/v1/snippets'),
-    staleTime: 30_000,
-    enabled,
-  })
-}
-
-type Draft = { id?: number; title: string; content: string; category: string }
-
-export function SnippetsPage() {
-  const qc = useQueryClient()
-  const q = useSnippets()
-  const [category, setCategory] = useState(ALL_CATEGORIES)
-  const [search, setSearch] = useState('')
-  const [editing, setEditing] = useState<Draft | null>(null)
-  const [pendingDel, setPendingDel] = useState<Snippet | null>(null)
-  const [delErr, setDelErr] = useState('')
-  // 复制反馈挂在卡片上：「已复制」或「浏览器拒绝了剪贴板」，两秒后消失。
-  const [copied, setCopied] = useState<{ id: number; ok: boolean } | null>(null)
-
-  const items = useMemo(() => q.data?.items ?? [], [q.data])
-  const categories = useMemo(() => snippetCategories(items), [items])
-  // 选中的分类被删空（最后一条移走或删除）后回到「全部」，否则页面停在一个
-  // 看不见的筛选上，显示「这个分类下没有片段」。
-  const activeCategory = category === ALL_CATEGORIES || categories.some((c) => c.category === category) ? category : ALL_CATEGORIES
-  const shown = filterSnippets(items, activeCategory, search)
-  const state = queryListState(q)
-
-  const del = useMutation({
-    mutationFn: (id: number) => api.del(`/api/v1/snippets/${id}`),
-    onSuccess: () => {
-      setDelErr('')
-      setPendingDel(null)
-      qc.invalidateQueries({ queryKey: SNIPPETS_KEY })
-    },
-    onError: (e: unknown) => setDelErr(e instanceof ApiError ? e.message : '删除失败'),
-  })
-
-  const copy = async (s: Snippet) => {
-    const ok = await copyText(s.content)
-    setCopied({ id: s.id, ok })
-    setTimeout(() => setCopied((cur) => (cur?.id === s.id ? null : cur)), 2000)
+async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return
+    } catch {
+      // Fall back to execCommand below (e.g. insecure context or permission denied).
+    }
   }
-
-  return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <Tag selected={activeCategory === ALL_CATEGORIES} onClick={() => setCategory(ALL_CATEGORIES)}>
-          全部 {items.length}
-        </Tag>
-        {categories.map((c) => (
-          <Tag key={c.category || '__none__'} selected={activeCategory === c.category} onClick={() => setCategory(c.category)}>
-            {c.category || '未分类'} {c.count}
-          </Tag>
-        ))}
-        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Input
-            size="sm"
-            fullWidth={false}
-            placeholder="搜标题、分类、内容"
-            aria-label="搜索片段"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            iconLeft={<Icon name="search" size={14} color="var(--neutral-500)" />}
-          />
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() =>
-              setEditing({ title: '', content: '', category: activeCategory === ALL_CATEGORIES ? '' : activeCategory })
-            }
-          >
-            <Icon name="plus" size={14} />新建片段
-          </Button>
-        </span>
-      </div>
-
-      <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-        把投递时反复要填的文字存在这里：实习经历的 role description、自我介绍、Why us……点「复制」即可粘贴；也可以在 ⌘K
-        里直接搜片段、回车复制。
-      </p>
-
-      {state === 'loading' ? (
-        <PageSpinner />
-      ) : state === 'error' ? (
-        <EmptyHint>
-          <ErrorText>片段加载失败，请重试</ErrorText>
-          <Button variant="secondary" size="sm" onClick={() => q.refetch()} style={{ marginTop: 10 }}>
-            重试
-          </Button>
-        </EmptyHint>
-      ) : shown.length === 0 ? (
-        <EmptyHint>
-          <p style={{ margin: 0 }}>{items.length === 0 ? '还没有片段' : '没有匹配的片段'}</p>
-          {items.length === 0 && (
-            <p style={{ margin: 0, fontSize: 13 }}>比如把每段实习经历的描述各存一条，分类填「实习经历」。</p>
-          )}
-        </EmptyHint>
-      ) : (
-        <div className="snippet-grid">
-          {shown.map((s) => (
-            <Card key={s.id} padding="var(--space-4)" style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="ellipsis" style={{ fontSize: 14, fontWeight: 600 }} title={s.title}>
-                    {s.title}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                    {s.category || '未分类'} · <Num color="var(--text-muted)">{fmtDate(s.updated_at)}</Num>
-                  </div>
-                </div>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  label="编辑"
-                  onClick={() => setEditing({ id: s.id, title: s.title, content: s.content, category: s.category })}
-                >
-                  <Icon name="edit" size={14} />
-                </IconButton>
-                <IconButton size="sm" variant="ghost" label="删除" onClick={() => setPendingDel(s)}>
-                  <Icon name="trash" size={14} />
-                </IconButton>
-              </div>
-              <div className="snippet-body">{s.content || <span style={{ color: 'var(--text-muted)' }}>（空）</span>}</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto' }}>
-                <Button size="sm" variant="secondary" onClick={() => copy(s)} disabled={!s.content}>
-                  <Icon name={copied?.id === s.id && copied.ok ? 'check' : 'copy'} size={14} />
-                  {copied?.id === s.id && copied.ok ? '已复制' : '复制'}
-                </Button>
-                {copied?.id === s.id && !copied.ok && <ErrorText>浏览器拒绝了剪贴板，请手动选中复制</ErrorText>}
-                <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>
-                  <Num color="var(--text-muted)">{s.content.length}</Num> 字
-                </span>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {editing && (
-        <SnippetDialog
-          draft={editing}
-          categories={categories.map((c) => c.category).filter(Boolean)}
-          onClose={() => setEditing(null)}
-        />
-      )}
-
-      {pendingDel && (
-        <ConfirmDialog
-          title="删除片段"
-          pending={del.isPending}
-          error={delErr}
-          onConfirm={() => del.mutate(pendingDel.id)}
-          onClose={() => {
-            setPendingDel(null)
-            setDelErr('')
-          }}
-        >
-          删除「{pendingDel.title}」后无法恢复。
-        </ConfirmDialog>
-      )}
-    </section>
-  )
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.style.position = 'fixed'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  try {
+    ta.select()
+    if (!document.execCommand('copy')) throw new Error('复制失败，请手动选中内容复制')
+  } catch {
+    throw new Error('复制失败，请手动选中内容复制')
+  } finally {
+    document.body.removeChild(ta)
+  }
 }
 
-function SnippetDialog({ draft, categories, onClose }: { draft: Draft; categories: string[]; onClose: () => void }) {
-  const qc = useQueryClient()
-  const [form, setForm] = useState(draft)
-  const [err, setErr] = useState('')
+function SnippetFormDialog({
+  snippet,
+  onSaved,
+  onClose,
+}: {
+  snippet: Snippet | null
+  onSaved: () => Promise<void>
+  onClose: () => void
+}) {
+  const formId = useId()
+  const [title, setTitle] = useState(snippet?.title ?? '')
+  const [content, setContent] = useState(snippet?.content ?? '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<unknown>(null)
 
-  const save = useMutation({
-    mutationFn: () => {
-      const body = { title: form.title, content: form.content, category: form.category }
-      return form.id
-        ? api.patch<Snippet>(`/api/v1/snippets/${form.id}`, body)
-        : api.post<Snippet>('/api/v1/snippets', body)
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: SNIPPETS_KEY })
-      onClose()
-    },
-    onError: (e: unknown) => setErr(e instanceof ApiError ? e.message : '保存失败'),
-  })
-
-  const submit = (e: React.FormEvent) => {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!form.title.trim()) {
-      setErr('标题不能为空')
+    if (saving) return
+    if (!title.trim()) {
+      setError('标题不能为空')
       return
     }
-    setErr('')
-    save.mutate()
+    setSaving(true)
+    setError(null)
+    try {
+      if (snippet) {
+        await api.patch<Snippet>(`/api/snippets/${snippet.id}`, { title: title.trim(), content })
+      } else {
+        await api.post<Snippet>('/api/snippets', { title: title.trim(), content })
+      }
+      await onSaved()
+      onClose()
+    } catch (err) {
+      setError(err)
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <Dialog
-      title={form.id ? '编辑片段' : '新建片段'}
-      onClose={onClose}
-      width={560}
+      open
+      title={snippet ? '编辑片段' : '新建片段'}
+      onClose={() => {
+        if (!saving) onClose()
+      }}
+      width={640}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={save.isPending}>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
             取消
           </Button>
-          <Button variant="primary" size="sm" type="submit" form="snippet-form" disabled={save.isPending}>
-            {save.isPending ? <Spinner size={14} /> : '保存'}
+          <Button type="submit" form={formId} disabled={saving}>
+            {saving ? '保存中…' : snippet ? '保存修改' : '创建片段'}
           </Button>
         </>
       }
     >
-      <form id="snippet-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <form id={formId} className="form-stack" onSubmit={(e) => void handleSubmit(e)}>
+        <ErrorBanner error={error} />
         <Input
           label="标题"
-          placeholder="例如：字节跳动 · 推荐算法实习"
-          maxLength={100}
-          value={form.title}
-          onChange={(e) => setForm({ ...form, title: e.target.value })}
+          required
+          maxLength={200}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="例如：自我介绍（1 分钟版）"
         />
-        <Input
-          label="分类"
-          placeholder="例如：实习经历 / 自我介绍 / Why us（可留空）"
-          maxLength={40}
-          list="snippet-categories"
-          value={form.category}
-          onChange={(e) => setForm({ ...form, category: e.target.value })}
-        />
-        <datalist id="snippet-categories">
-          {categories.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
         <Textarea
           label="内容"
-          rows={10}
-          maxLength={10000}
-          placeholder="粘贴或撰写要复用的文字，换行和缩进会原样保存"
-          value={form.content}
-          onChange={(e) => setForm({ ...form, content: e.target.value })}
-          hint={`${form.content.length} / 10000`}
+          required
+          rows={8}
+          maxLength={100000}
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          placeholder="输入常用话术或文本内容…"
         />
-        {err && <ErrorText>{err}</ErrorText>}
       </form>
     </Dialog>
+  )
+}
+
+export function SnippetsPage() {
+  const qc = useQueryClient()
+  const { data, isPending, isError, error, refetch } = useQuery({
+    queryKey: qk.snippets,
+    queryFn: () => fetchAllPages<Snippet>('/api/snippets', { limit: 200 }),
+  })
+  const [filter, setFilter] = useState('')
+  const [formTarget, setFormTarget] = useState<{ snippet: Snippet | null } | null>(null)
+  const [deleting, setDeleting] = useState<Snippet | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState<unknown>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<unknown>(null)
+  const copyTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+    }
+  }, [])
+
+  async function refreshList() {
+    await qc.invalidateQueries({ queryKey: qk.snippets })
+    await refetch()
+  }
+
+  function openCreate() {
+    setFormTarget({ snippet: null })
+  }
+
+  function openEdit(s: Snippet) {
+    setFormTarget({ snippet: s })
+  }
+
+  async function copySnippet(s: Snippet) {
+    try {
+      await copyText(s.content)
+      setActionError(null)
+      setCopiedId(s.id)
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopiedId(null), 2000)
+    } catch (err) {
+      setActionError(err)
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleting || deleteBusy) return
+    setDeleteBusy(true)
+    setDeleteError(null)
+    try {
+      await api.del(`/api/snippets/${deleting.id}`)
+      await refreshList()
+      setDeleting(null)
+    } catch (err) {
+      setDeleteError(err)
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
+  const snippets = data ?? []
+  const keyword = filter.trim().toLowerCase()
+  const filtered = keyword
+    ? snippets.filter((s) => s.title.toLowerCase().includes(keyword) || s.content.toLowerCase().includes(keyword))
+    : snippets
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="片段库"
+        subtitle="保存常用自我介绍、跟催邮件、面试感谢信等文本片段，随时编辑和复制。"
+        actions={
+          <Button onClick={() => openCreate()} iconLeft={<Plus size={14} aria-hidden="true" />}>
+            新建片段
+          </Button>
+        }
+      />
+      <div className="panel">
+        <Input
+          label="筛选片段"
+          type="search"
+          placeholder="按标题或内容关键字筛选…"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <p className="muted tiny" style={{ margin: '8px 0 0' }}>
+          筛选出 {filtered.length} / 共 {snippets.length} 个片段
+        </p>
+      </div>
+      <ErrorBanner error={actionError} />
+      {isPending ? (
+        <PageSpinner />
+      ) : isError ? (
+        <ErrorBanner error={error} onRetry={() => void refetch()} />
+      ) : snippets.length === 0 ? (
+        <EmptyState
+          title="还没有保存片段"
+          description="把常用的回复话术或面试自我介绍存在这里，随时一键复制"
+          action={<Button onClick={() => openCreate()}>新建第一个片段</Button>}
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="没有匹配的片段"
+          description="换个关键字试试，或者清除当前筛选条件。"
+          action={<Button variant="secondary" onClick={() => setFilter('')}>清除筛选</Button>}
+        />
+      ) : (
+        <div className="card-grid">
+          {filtered.map((s) => (
+            <div key={s.id} className="panel" style={{ minWidth: 0 }}>
+              <div className="panel-header">
+                <h2 className="panel-title" style={{ overflowWrap: 'anywhere' }}>{s.title}</h2>
+                <span className="muted tiny">更新于 {formatDateTime(s.updatedAt)}</span>
+              </div>
+              <pre
+                className="break-word"
+                style={{
+                  whiteSpace: 'pre-wrap',
+                  fontFamily: 'inherit',
+                  fontSize: 14,
+                  lineHeight: 1.6,
+                  background: 'var(--surface-thin)',
+                  padding: 12,
+                  margin: 0,
+                  maxHeight: 220,
+                  overflowY: 'auto',
+                }}
+              >
+                {s.content}
+              </pre>
+              <div className="row" style={{ marginTop: 12 }}>
+                <Button size="sm" variant="secondary" onClick={() => void copySnippet(s)}>
+                  {copiedId === s.id ? '已复制 ✓' : '复制内容'}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => openEdit(s)}>
+                  编辑
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  style={{ color: 'var(--danger)' }}
+                  onClick={() => {
+                    setDeleteError(null)
+                    setDeleting(s)
+                  }}
+                >
+                  删除
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {formTarget && (
+        <SnippetFormDialog
+          snippet={formTarget.snippet}
+          onSaved={refreshList}
+          onClose={() => setFormTarget(null)}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          open
+          title="删除片段"
+          description={`确定删除片段「${deleting.title}」吗？此操作不可撤销。`}
+          loading={deleteBusy}
+          error={deleteError}
+          onConfirm={() => void confirmDelete()}
+          onClose={() => setDeleting(null)}
+        />
+      )}
+    </div>
   )
 }

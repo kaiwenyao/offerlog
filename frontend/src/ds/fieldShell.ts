@@ -13,14 +13,15 @@ export const CONTROL_HEIGHTS: Record<ControlSize, string> = {
 
 export function labelStyle(): CSSProperties {
   return {
-    fontSize: 12,
-    color: 'color-mix(in srgb, var(--text) 70%, transparent)',
+    fontSize: 13,
+    fontWeight: 500,
+    color: '#33404d',
   }
 }
 
 /** Square well: filled a step below the ground, edge goes accent on focus. */
 export function shellStyle(focus: boolean, invalid: boolean): CSSProperties {
-  const edge = invalid ? 'var(--danger)' : focus ? 'var(--accent)' : 'var(--border)'
+  const edge = invalid ? 'var(--danger)' : focus ? 'var(--accent)' : 'var(--border-input, var(--border))'
   return {
     background: 'var(--surface-input)',
     borderRadius: 0,

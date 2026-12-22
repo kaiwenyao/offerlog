@@ -1,99 +1,82 @@
-/* Industry design tokens — blueprint / engineering-drawing direction imported
-   from the Claude Design "OfferLog" canvas (_ds/industry-*). Square corners,
-   hairline dividers, flat ground, one slate-blue accent, Barlow Condensed for
-   headings and controls over Barlow for body copy.
-
-   Token *names* are unchanged from the previous tech-utility system so every
-   component keeps working; only the values moved. Fonts stay self-hosted via
-   @fontsource so Docker images work fully offline. */
+/* OfferLog blueprint-ledger design tokens.
+   Crisp hairline frames, self-hosted Barlow/Barlow Condensed + Noto Sans SC,
+   steel-blue ink accent with WCAG AA contrast, and status colors paired with text. */
 
 :root {
-  /* ---- fonts ----
-     Barlow Condensed carries no CJK glyphs, so Chinese headings fall through
-     to Noto Sans SC by design — the same fallback the canvas renders with. */
   --font-display: "Barlow Condensed", "Noto Sans SC", system-ui, sans-serif;
   --font-body: "Barlow", "Noto Sans SC", system-ui, sans-serif;
   --font-ui: "Barlow", "Noto Sans SC", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
-  /* ---- Industry ramps (source of truth for every color below) ---- */
-  --neutral-100: #f5f5f8;
-  --neutral-200: #e7e7ea;
-  --neutral-300: #d4d4d7;
-  --neutral-400: #b7b7ba;
-  --neutral-500: #98989b;
-  --neutral-600: #7a7a7d;
-  --neutral-700: #5d5d60;
-  --neutral-800: #424244;
-  --neutral-900: #2b2b2d;
+  --neutral-100: #f4f6f8;
+  --neutral-200: #e5e9ee;
+  --neutral-300: #d2d9e2;
+  --neutral-400: #aeb8c4;
+  --neutral-500: #7e8a99;
+  --neutral-600: #5e6b7a;
+  --neutral-700: #45515e;
+  --neutral-800: #2c3642;
+  --neutral-900: #18212b;
 
-  --accent-100: #eef6ff;
-  --accent-200: #d6ebff;
-  --accent-300: #b5d9fd;
-  --accent-400: #94bce3;
-  --accent-500: #749dc4;
-  --accent-600: #597ea3;
-  --accent-700: #416180;
-  --accent-800: #2c455d;
-  --accent-900: #1d2d3d;
+  --accent-100: #eaf1f8;
+  --accent-200: #d4e3f2;
+  --accent-300: #b2cbe6;
+  --accent-400: #7fa5ce;
+  --accent-500: #4f80b3;
+  --accent-600: #2f618f;
+  --accent-700: #244c73;
+  --accent-800: #1a3857;
+  --accent-900: #11263b;
 
-  /* ---- colors: base ---- */
-  --bg: #f2f2f3;
-  /* The blueprint ground is flat; the wash from the old system is gone. */
+  --bg: #f3f5f8;
   --bg-gradient: none;
-  /* Panels are transparent frames on the ground, so "surface" is the ground. */
-  --surface: #f2f2f3;
-  --surface-strong: #f2f2f3;
-  /* Inset strips: group headers, board columns, fact tiles, table zebra. */
-  --surface-thin: var(--neutral-100);
-  --surface-hover: color-mix(in srgb, #1d1f20 5%, transparent);
-  /* Inputs sit a step below the ground so the hairline reads as a well. */
-  --surface-input: #e9e9ea;
-  --text: #1d1f20;
-  --text-muted: color-mix(in srgb, #1d1f20 55%, transparent);
-  /* Structural hairline (drawing line) vs. row rule (lighter). */
-  --border: color-mix(in srgb, #1d1f20 16%, transparent);
-  --border-alt: var(--neutral-200);
-  --accent: #5980a6;
+  --surface: #f3f5f8;
+  --surface-strong: #ffffff;
+  --surface-panel: #ffffff;
+  --surface-thin: #f4f6f8;
+  --surface-hover: #eef3f8;
+  --surface-input: #ffffff;
+  --text: #18212b;
+  --text-muted: #566370;
+  --border: #d8dee6;
+  --border-alt: #e6ebf0;
+  --border-input: #b8c3cf;
+  --border-strong: #b8c3cf;
+  --accent: #2f618f;
   --accent-hover: var(--accent-700);
   --accent-soft: var(--accent-100);
   --accent-border: var(--accent-300);
 
-  /* legacy wash stops, revalued to the ground so old references stay harmless */
   --wash-pink: var(--neutral-100);
   --wash-blue: var(--neutral-100);
   --wash-violet: var(--neutral-100);
 
-  /* semantic colors — desaturated to sit inside the slate/ink palette rather
-     than punching through it; only "danger" is allowed real chroma. */
-  --positive: #3f7a63;
-  --positive-soft: #e6efea;
-  --positive-strong: #2c5747;
-  --warning: #96702f;
-  --warning-soft: #f2ecdd;
-  --warning-strong: #6b5020;
-  --danger: #a44a44;
-  --danger-hover: #83372f;
-  --danger-soft: #f3e6e5;
-  --danger-strong: #7a332e;
-  --info: var(--accent-600);
-  --info-soft: var(--accent-100);
-  --info-strong: var(--accent-800);
+  --positive: #2c7355;
+  --positive-soft: #e4f2eb;
+  --positive-strong: #1d5a41;
+  --warning: #b87e22;
+  --warning-soft: #faf0da;
+  --warning-strong: #6b4a10;
+  --danger: #a63a32;
+  --danger-hover: #8a2b24;
+  --danger-soft: #f9e8e6;
+  --danger-strong: #7d2822;
+  --info: #2f618f;
+  --info-soft: #eaf1f8;
+  --info-strong: #1a3857;
   --neutral: var(--neutral-600);
 
-  /* semantic aliases */
   --text-body: var(--text);
   --text-secondary: var(--text-muted);
-  --text-on-accent: var(--bg);
-  --text-link: var(--accent-700);
-  --surface-card: transparent;
-  --surface-nav: var(--bg);
+  --text-on-accent: #ffffff;
+  --text-link: #244c73;
+  --surface-card: #ffffff;
+  --surface-nav: #ffffff;
   --surface-page: var(--bg);
   --border-glass: var(--border);
   --border-hairline: var(--border-alt);
   --focus-ring: var(--accent);
 
-  /* ---- typography — Industry's heading scale ---- */
   --text-13: 13px;
   --text-15: 15px;
   --text-17: 17px;
@@ -102,30 +85,26 @@
   --text-36: 32px;
   --text-52: 42px;
   --text-72: 56px;
-  --lh-tight: 1.12;
-  --lh-snug: 1.2;
+  --lh-tight: 1.15;
+  --lh-snug: 1.25;
   --lh-normal: 1.55;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
-  --tracking-display: -.015em;
+  --tracking-display: -0.01em;
   --tracking-normal: 0;
-  /* Condensed display face for headings; the 600 weight is the system's. */
-  --type-display: var(--weight-semibold) var(--text-72)/var(--lh-tight) var(--font-display);
-  --type-h1: var(--weight-semibold) var(--text-52)/var(--lh-tight) var(--font-display);
-  --type-h2: var(--weight-semibold) var(--text-36)/var(--lh-tight) var(--font-display);
-  --type-h3: var(--weight-semibold) var(--text-26)/var(--lh-tight) var(--font-display);
-  --type-h4: var(--weight-semibold) var(--text-20)/var(--lh-snug) var(--font-display);
+  --type-display: var(--weight-semibold) var(--text-52)/var(--lh-tight) var(--font-display);
+  --type-h1: var(--weight-semibold) 32px/var(--lh-tight) var(--font-display);
+  --type-h2: var(--weight-semibold) var(--text-26)/var(--lh-snug) var(--font-display);
+  --type-h3: var(--weight-semibold) 20px/var(--lh-snug) var(--font-display);
+  --type-h4: var(--weight-semibold) 18px/var(--lh-snug) var(--font-display);
   --type-body: var(--weight-regular) var(--text-15)/var(--lh-normal) var(--font-body);
   --type-body-sm: var(--weight-regular) 14px/var(--lh-normal) var(--font-body);
-  /* Controls (buttons, tabs, nav) take the condensed face, per the system. */
   --type-ui: var(--weight-semibold) 14px/1.2 var(--font-display);
-  --type-caption: var(--weight-regular) 12px/1.35 var(--font-ui);
-  /* Micro label: uppercase, wide tracking — the drawing annotation voice. */
-  --type-micro: var(--weight-regular) 10px/1.4 var(--font-ui);
-  --tracking-micro: .16em;
+  --type-caption: var(--weight-regular) 12px/1.4 var(--font-ui);
+  --type-micro: var(--weight-medium) 11px/1.4 var(--font-ui);
+  --tracking-micro: 0.04em;
 
-  /* ---- spacing ---- */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -139,12 +118,11 @@
   --space-20: 80px;
   --space-28: 112px;
   --gutter: var(--space-5);
-  --container-max: 1200px;
-  --control-h-sm: 28px;
-  --control-h-md: 34px;
-  --control-h-lg: 40px;
+  --container-max: 1280px;
+  --control-h-sm: 30px;
+  --control-h-md: 36px;
+  --control-h-lg: 42px;
 
-  /* ---- radii: the system is square throughout ---- */
   --radius-sm: 0;
   --radius-md: 0;
   --radius-lg: 0;
@@ -155,16 +133,14 @@
   --radius-card: 0;
   --radius-panel: 0;
 
-  /* ---- elevation: structure comes from hairlines, not shadow ---- */
   --shadow-nav: none;
   --shadow-card: none;
-  --shadow-pop: 0 12px 32px color-mix(in srgb, var(--neutral-900) 22%, transparent);
+  --shadow-pop: 0 16px 40px rgba(24, 33, 43, 0.2);
   --highlight-inner: none;
   --glass-card: none;
 
-  /* ---- motion ---- */
-  --ease-glass: cubic-bezier(.2, .8, .2, 1);
-  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-glass: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-fast: 120ms;
   --dur-base: 180ms;
   --dur-slow: 320ms;
@@ -174,11 +150,11 @@
     color var(--dur-fast) var(--ease-glass);
 }
 
-/* ---- base ---- */
 html,
 body {
   margin: 0;
-  height: 100%;
+  padding: 0;
+  min-height: 100%;
 }
 
 body {
@@ -186,7 +162,10 @@ body {
   color: var(--text-body);
   font: var(--type-body);
   -webkit-font-smoothing: antialiased;
-  text-wrap: pretty;
+}
+
+h1, h2, h3, h4 {
+  text-wrap: balance;
 }
 
 a {
@@ -195,13 +174,12 @@ a {
 }
 
 a:hover {
-  color: var(--accent-800);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: var(--accent-200);
 }
 
 *,
@@ -210,11 +188,12 @@ a:hover {
   box-sizing: border-box;
 }
 
-:focus {
-  outline: none;
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
-:focus-visible {
+.ds-control-shell:has(:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -223,8 +202,9 @@ a:hover {
   *,
   *::before,
   *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  .spinner {
+    animation-duration: 2.4s !important;
   }
 }
