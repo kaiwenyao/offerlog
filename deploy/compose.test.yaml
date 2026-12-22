@@ -52,10 +52,12 @@ services:
       - /data
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 8333"]
-      interval: 2s
+      # 间隔理由同 postgres：稳态 10s，启动期 1s 快速探测。
+      interval: 10s
       timeout: 3s
-      retries: 30
-      start_period: 5s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
     restart: "no"
 
   api:
@@ -83,10 +85,12 @@ services:
       - "127.0.0.1:8082:8080"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
-      interval: 2s
+      # 间隔理由同 postgres：稳态 10s，启动期 1s 快速探测。
+      interval: 10s
       timeout: 3s
-      retries: 30
-      start_period: 5s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
     restart: "no"
 
   worker:
