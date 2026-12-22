@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -186,6 +187,10 @@ func (p *Parser) ParseURL(ctx context.Context, raw string) (Result, error) {
 	return res, nil
 }
 
+// atSeparator matches on the original string: lowercasing first can change byte
+// lengths (e.g. "İ") and make the resulting offsets invalid.
+var atSeparator = regexp.MustCompile(`(?i) at `)
+
 func ParseText(raw string) Result {
 	cleaned := normalizeLines(raw)
 	return parseFields(cleaned, "", "")
@@ -223,12 +228,12 @@ func parseFields(text, title, heading string) Result {
 	if candidate == "" {
 		candidate = title
 	}
-	if idx := strings.Index(strings.ToLower(candidate), " at "); idx > 0 {
+	if loc := atSeparator.FindStringIndex(candidate); loc != nil && loc[0] > 0 {
 		if res.Position == "" {
-			res.Position = strings.TrimSpace(candidate[:idx])
+			res.Position = strings.TrimSpace(candidate[:loc[0]])
 		}
 		if res.Company == "" {
-			res.Company = strings.TrimSpace(candidate[idx+4:])
+			res.Company = strings.TrimSpace(candidate[loc[1]:])
 		}
 	} else {
 		parts := splitTitle(candidate)
@@ -236,7 +241,7 @@ func parseFields(text, title, heading string) Result {
 			res.Position = parts[0]
 		}
 		if res.Company == "" {
-			for _, part := range parts[1:] {
+			for _, part := range afterFirst(parts) {
 				if !strings.EqualFold(part, res.Position) && !isJobBoardName(part) {
 					res.Company = part
 					break
@@ -246,7 +251,7 @@ func parseFields(text, title, heading string) Result {
 	}
 
 	if res.Company == "" {
-		for _, part := range splitTitle(title)[1:] {
+		for _, part := range afterFirst(splitTitle(title)) {
 			if !strings.EqualFold(part, res.Position) && !isJobBoardName(part) {
 				res.Company = part
 				break
@@ -260,6 +265,15 @@ func parseFields(text, title, heading string) Result {
 		}
 	}
 	return clampResult(res)
+}
+
+// afterFirst returns everything after the first part. Pasted text has no page
+// title, so parts may be empty and must not be sliced unconditionally.
+func afterFirst(parts []string) []string {
+	if len(parts) == 0 {
+		return nil
+	}
+	return parts[1:]
 }
 
 func isJobBoardName(s string) bool {

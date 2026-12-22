@@ -45,6 +45,20 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 }
 
+// maxTitleRunes mirrors the CHECK constraint on notifications.title.
+const maxTitleRunes = 300
+
+// notificationTitle keeps the title within the column limit. A company name may
+// itself be 300 characters, and one rejected insert would roll back the batch
+// and block reminders for every user.
+func notificationTitle(company string) string {
+	title := []rune("Upcoming interview: " + company)
+	if len(title) > maxTitleRunes {
+		title = append(title[:maxTitleRunes-1], '…')
+	}
+	return string(title)
+}
+
 // ProcessOnce materializes due interview reminders into deduplicated user
 // notifications. Its row locks and unique dedupe_key make concurrent workers safe.
 func (w *Worker) ProcessOnce(ctx context.Context) (int, error) {
@@ -92,7 +106,7 @@ func (w *Worker) ProcessOnce(ctx context.Context) (int, error) {
 	created := 0
 	for _, d := range batch {
 		key := fmt.Sprintf("reminder:%s:%d", d.reminderID, d.remindAt.UTC().UnixNano())
-		title := "Upcoming interview: " + d.company
+		title := notificationTitle(d.company)
 		body := d.position + " interview at " + d.startsAt.UTC().Format(time.RFC3339)
 		tag, err := tx.Exec(ctx, `INSERT INTO notifications
 			(id, user_id, application_id, reminder_id, kind, title, body, dedupe_key, created_at)

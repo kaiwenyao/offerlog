@@ -28,6 +28,30 @@ func TestParseTextFormats(t *testing.T) {
 	}
 }
 
+func TestParseTextWithoutTitleDoesNotPanic(t *testing.T) {
+	cases := []struct{ in, company, pos string }{
+		{"", "", ""},
+		{"后端工程师", "", "后端工程师"},
+		{"职位：后端工程师\n要求 Go", "", "后端工程师"},
+		{"后端工程师\n负责：服务开发", "", "后端工程师"},
+		{"İİİİİ at X", "X", "İİİİİ"},
+	}
+	for _, tc := range cases {
+		got := ParseText(tc.in)
+		if got.Company != tc.company || got.Position != tc.pos {
+			t.Errorf("ParseText(%q) = company=%q position=%q", tc.in, got.Company, got.Position)
+		}
+	}
+	// No labels at all: only require that a position suggestion comes back.
+	if got := ParseText("后端工程师\n负责服务开发"); got.Position != "后端工程师" {
+		t.Errorf("unlabelled text: position=%q", got.Position)
+	}
+	// A URL page may have neither a <title> nor any text.
+	if got := parseFields("", "", ""); got.Company != "" || got.Position != "" {
+		t.Errorf("empty page: %+v", got)
+	}
+}
+
 func TestSSRFValidationTable(t *testing.T) {
 	p := New()
 	p.lookup = func(ctx context.Context, host string) ([]net.IP, error) {

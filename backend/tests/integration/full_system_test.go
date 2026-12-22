@@ -566,6 +566,39 @@ func TestPeripheralModulesWorkerAndIsolation(t *testing.T) {
 	}
 }
 
+func TestWorkerLongCompanyNameDoesNotBlockOtherUsers(t *testing.T) {
+	f := newSystemFixture(t, nil)
+	alice := registerClient(t, f, "longname")
+	bob := registerClient(t, f, "normalname")
+	start := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)
+	for _, tc := range []struct {
+		c       *testClient
+		company string
+	}{{alice, strings.Repeat("司", 300)}, {bob, "Normal Co"}} {
+		app := createAppAt(t, tc.c, applications.StatusInProgress)
+		path := "/api/applications/" + strField(app, "id")
+		if w := tc.c.do("PATCH", path, map[string]any{"company": tc.company}, true); w.Code != 200 {
+			t.Fatalf("rename: %d %s", w.Code, w.Body.String())
+		}
+		ev := decodeMap(t, tc.c.do("POST", path+"/events", map[string]any{"type": "INTERVIEW_SCHEDULED", "occurredAt": start}, true))
+		if w := tc.c.do("POST", "/api/reminders", map[string]any{"eventId": strField(ev, "id"), "leadSeconds": 3 * 3600}, true); w.Code != 200 {
+			t.Fatalf("reminder: %d %s", w.Code, w.Body.String())
+		}
+	}
+	if _, err := f.app.Worker.ProcessOnce(context.Background()); err != nil {
+		t.Fatalf("ProcessOnce: %v", err)
+	}
+	for _, c := range []*testClient{alice, bob} {
+		items := decodeMap(t, c.do("GET", "/api/notifications", nil, false))["items"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("want 1 notification, got %d", len(items))
+		}
+		if n := len([]rune(strField(items[0].(map[string]any), "title"))); n > 300 {
+			t.Fatalf("title has %d characters", n)
+		}
+	}
+}
+
 func TestAnalyticsViewsPreferencesSnippetsAndJD(t *testing.T) {
 	f := newSystemFixture(t, nil)
 	alice := registerClient(t, f, "analytics-a")
