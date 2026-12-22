@@ -47,9 +47,10 @@ services:
   s3:
     # Disposable S3-compatible object storage for DB/object-store integration tests.
     image: chrislusf/seaweedfs:3.76
-    command: server -dir=/data -master.dir=/data -filer -s3 -s3.port=8333
-    tmpfs:
-      - /data
+    # 不要给 /data 挂 tmpfs：SeaweedFS 会给每个卷预分配整块 .dat（默认实测
+    # 3 × 1GiB），放在 tmpfs 就是直接吃 3GiB 内存，曾把 7.6GB 无 swap 的 CI
+    # 节点打到 OOM。数据落盘（匿名卷，down -v 清理），并把单卷上限压到 64MB。
+    command: server -dir=/data -master.dir=/data -master.volumeSizeLimitMB=64 -filer -s3 -s3.port=8333
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 8333"]
       # 间隔理由同 postgres：稳态 10s，启动期 1s 快速探测。
