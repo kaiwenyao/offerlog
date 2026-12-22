@@ -14,6 +14,7 @@ WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
+COPY api/openapi.yaml /src/api/openapi.yaml
 
 # TEST_DATABASE_URL is provided by compose.test.yaml. The compose project
 # mounts a named go_build volume for in-run compile caching; nothing is

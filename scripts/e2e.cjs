@@ -1,301 +1,209 @@
-// Full E2E acceptance for the event-driven timeline (迁移 00006):
-// 新增岗位 → 上传简历 → 添加事件（投递 / 面试 / Offer / 接受）→ 重排 → 移除,
-// with reload persistence, analytics consistency and the reference flow chart.
-//
-// 用户不再在一条固定流水线上「更新进度」：他们往时间线上添加事件，岗位状态由
-// 「时间线上最后一个事件」推导。所以每个断言的形状都是：加/改/删一个事件 →
-// 看抽屉顶部的状态芯片有没有跟上。
-//
-// ⚠️ Always click the 添加事件 BUTTON (button:has-text), never `text=添加事件`:
-// Playwright's text= engine matches substrings, and the drawer footer hint
-// (「进度记在「时间线」里：添加事件即可，状态会自动跟上。」) sits in the same
-// DOM — a bare text= selector steals the click and leaves the dialog closed.
-const { chromium } = require('playwright');
+// Full backend acceptance against api/openapi.yaml. No legacy endpoints used.
+const assert = require('node:assert/strict');
+const { makeClient, runSmoke } = require('./smoke.cjs');
 
-/**
- * Add one timeline event through the drawer. The event-type field is a native
- * <select> (grouped by optgroup), so selectOption works directly — unlike the
- * portaled listbox the old 更新进度 dialog used.
- */
-async function addEvent(page, kind, opts = {}) {
-  await page.click('.drawer button:has-text("＋ 添加事件")');
-  await page.waitForSelector('.modal >> text=事件类型');
-  await page.selectOption('.modal select', kind);
-  // ds/Input renders a bare <input> with no explicit type, so select by
-  // position: 名称 is the first input, 发生时间 the datetime-local one.
-  if (opts.label) await page.fill('.modal input >> nth=0', opts.label);
-  if (opts.at) await page.fill('.modal input[type=datetime-local]', opts.at);
-  if (opts.note) await page.fill('.modal textarea', opts.note);
-  await page.click('.modal button:has-text("保存")');
-  await page.waitForTimeout(1300);
-  return (await page.locator('.drawer .status-chip').textContent()).replace(/\s+/g, ' ');
+async function poll(label, fn, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < deadline) {
+    last = await fn();
+    if (last) return last;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`timed out waiting for ${label}`);
 }
 
 (async () => {
-  const browser = await chromium.launch({ ignoreHTTPSErrors: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  const errors = [];
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('401') && !m.text().includes('404')) errors.push(m.text()); });
+  const base = process.env.E2E_BASE || process.env.SMOKE_BASE || 'http://localhost:8080';
+  const { owner, app } = await runSmoke(base);
+  const appId = app.id;
+  const stamp = Date.now();
+  console.log('1 register, CSRF, initial state, state machine OK');
 
-  const base = process.env.E2E_BASE || 'http://localhost:8080';
-  const email = process.env.E2E_EMAIL || 'me@example.com';
-  const password = process.env.E2E_PASSWORD || 'testpass12345';
-  await page.goto(base + '/', { waitUntil: 'networkidle' });
-  // 注册开放（测试栈固定 REGISTRATION_OPEN=true）→ 用唯一邮箱注册一次性账号
-  // （重跑免清库）；关闭注册时回退到预建账号（E2E_EMAIL/E2E_PASSWORD）登录。
-  // 两条路都打印出来：静默回退会把「api 镜像过期（没有 /auth/config）」伪装成
-  // 登录失败超时，难以排查（PR #11 CI 实测）。
-  const regTab = page.locator('button[role=tab]:has-text("注册")');
-  if (await regTab.count()) {
-    console.log('0 register tab found: signing up a one-off account');
-    await regTab.click();
-    await page.fill('input[type=email]', email.replace(/^(.+?)@/, `$1.${Date.now()}@`));
-    await page.fill('input[type=password]', password);
-  } else {
-    console.log('0 register tab NOT found (registration closed or stale api image): falling back to E2E_EMAIL login');
-    await page.fill('input[type=email]', email);
-    await page.fill('input[type=password]', password);
-  }
-  await page.click('button[type=submit]');
-  try {
-    await page.waitForSelector('text=今日待办', { timeout: 15000 });
-  } catch {
-    // 带出表单上的错误文案，避免只留一个裸超时。
-    const form = await page.locator('form').innerText().catch(() => '');
-    throw new Error('login/register did not reach dashboard; form says: '
-      + form.replace(/\s+/g, ' ').trim().slice(0, 200));
-  }
-
-  const company = 'E2E-Corp-' + Date.now();
-  const position = '全栈工程师';
-  // 1. create from empty-state CTA
-  await page.locator('a:has-text("求职数据库")').first().click();
-  await page.waitForSelector('text=求职数据库');
-  await page.click('button:has-text("＋ 新增岗位")');
-  await page.fill('#cf-company', company);
-  await page.fill('#cf-pos', position);
-  await page.click('button:has-text("创建")');
-  await page.waitForSelector(`text=${company}`, { timeout: 7000 });
-  console.log('1 create OK');
-
-  // 2. 抽屉默认落在时间线；参考流程图可见，「投递」事件把状态带到已投递。
-  await page.locator(`tbody tr:has-text("${company}")`).first().click();
-  await page.waitForSelector('.drawer button:has-text("＋ 添加事件")');
-  const guideTxt = (await page.locator('.drawer').textContent()) || '';
-  console.log('2a reference flow chart is visible:', guideTxt.includes('参考流程'));
-  console.log('2a flow chart says steps are skippable:', guideTxt.includes('每一步都可跳过'));
-  let chip = await addEvent(page, 'apply', { at: '2026-09-01T10:00' });
-  console.log('2b applied chip:', chip);
-
-  // 3. upload resume through drawer Files tab
-  await page.click('.drawer >> text=附件 (0)');
-  await page.waitForTimeout(400);
-  const setFile = await page.locator('.drawer input[type=file]');
-  await setFile.setInputFiles({ name: 'resume-e2e.txt', mimeType: 'text/plain', buffer: Buffer.from('E2E resume content ' + Date.now()) });
-  await page.waitForTimeout(2500);
-  await page.waitForSelector('.drawer >> text=resume-e2e.txt', { timeout: 6000 });
-  console.log('3 upload OK');
-
-  // 4. interview round via overview (排期 / 提醒 / 日历仍由轮次面板承载)
-  await page.click('.drawer >> text=概览');
-  await page.click('.drawer >> text=＋ 安排');
-  await page.selectOption('.modal select >> nth=0', '一面');
-  await page.click('.modal button:has-text("保存")');
-  await page.waitForTimeout(1200);
-  console.log('4 interview round OK');
-
-  // 5. 面试 → Offer → 接受，全部靠添加事件推导出来
-  await page.click('.drawer >> text=时间线');
-  await page.waitForTimeout(400);
-  chip = await addEvent(page, 'interview', { at: '2026-09-10T14:00' });
-  console.log('5a interviewing chip:', chip);
-  chip = await addEvent(page, 'offer', { at: '2026-09-18T09:00' });
-  console.log('5b offer chip:', chip);
-  chip = await addEvent(page, 'accept', { at: '2026-09-20T09:00' });
-  console.log('5c accepted chip:', chip);
-
-  // 6. reload persistence + cross-view consistency
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForSelector('text=求职数据库', { timeout: 7000 });
-  // reload 会把 /database/:id 带回来，抽屉和它的 backdrop 一起出现。backdrop
-  // 是 position:fixed; inset:0; z-index:40，盖住没有 z-index 的侧栏，点
-  // 「求职数据库」会被拦住（和下面第 14 步同一类问题）。
-  if (await page.locator('.drawer-backdrop').count()) {
-    await page.click('.drawer button[aria-label="关闭"]');
-    await page.waitForSelector('.drawer-backdrop', { state: 'hidden' });
-  }
-  await page.locator('a:has-text("求职数据库")').first().click();
-  await page.waitForSelector(`tbody tr:has-text("${company}")`, { timeout: 7000 });
-  const rowTxt = (await page.locator(`tbody tr:has-text("${company}")`).textContent()) || '';
-  console.log('6 reload: row contains 已接受:', rowTxt.includes('已接受'));
-
-  // 7. analytics consistency: 事件驱动的阶段也要进桑基图（视图 application_stage_points）
-  await page.locator('.sidebar a:has-text("统计分析")').click();
-  await page.waitForSelector('text=桑基图', { timeout: 8000 });
-  await page.waitForTimeout(1800);
-  const sk = await page.evaluate(async () => {
-    const r = await fetch('/api/v1/analytics/sankey', { method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': localStorage.getItem('offerlog.csrf') },
-      body: JSON.stringify({ mode: 'current' }) });
-    return r.json();
+  const bob = makeClient(base);
+  await bob.request('POST', '/api/auth/register', {
+    body: { email: `bob-e2e-${stamp}@example.com`, password: 'bob-password-1234', name: 'Bob' },
+    csrf: false,
+    expect: 201,
   });
-  const acceptedLink = sk.links.find(l => l.target === 's_accepted');
-  console.log('7 sankey accepted edge value >=1:', acceptedLink ? acceptedLink.value >= 1 : false);
+  for (const suffix of ['', '/events', '/status-history']) {
+    await bob.request('GET', `/api/applications/${appId}${suffix}`, { expect: 404 });
+  }
+  await bob.request('POST', `/api/applications/${appId}/transitions`, {
+    body: { fromStatus: 'IN_PROGRESS', toStatus: 'REJECTED' }, expect: 404,
+  });
+  console.log('2 cross-user isolation (404) OK');
 
-  // 8. 跳过中间步骤：一个全新的岗位直接记一个「面试」，没有 OA、没有初筛。
-  const skipCo = 'E2E-Skip-' + Date.now();
-  await page.locator('a:has-text("求职数据库")').first().click();
-  await page.waitForSelector('text=求职数据库');
-  await page.click('button:has-text("＋ 新增岗位")');
-  await page.fill('#cf-company', skipCo);
-  await page.fill('#cf-pos', '数据工程师');
-  await page.click('button:has-text("创建")');
-  await page.waitForSelector(`text=${skipCo}`, { timeout: 7000 });
-  await page.locator(`tbody tr:has-text("${skipCo}")`).first().click();
-  await page.waitForSelector('.drawer button:has-text("＋ 添加事件")');
-  const skipChip = await addEvent(page, 'interview', { label: '一面', at: '2026-09-20T14:00' });
-  console.log('8a skip-ahead chip (no OA, no 初筛):', skipChip);
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  const eventSpecs = [
+    { type: 'OA_RECEIVED', occurredAt: iso(now - 4 * 3600e3) },
+    { type: 'OA_COMPLETED', occurredAt: iso(now - 3 * 3600e3) },
+    { type: 'INTERVIEW_INVITED', occurredAt: iso(now - 2 * 3600e3) },
+    { type: 'INTERVIEW_SCHEDULED', occurredAt: iso(now + 2 * 60e3), note: 'HR slot' },
+    { type: 'INTERVIEW_COMPLETED', occurredAt: iso(now - 3600e3) },
+  ];
+  const createdEvents = [];
+  for (const spec of eventSpecs) {
+    const r = await owner.request('POST', `/api/applications/${appId}/events`, { body: spec, expect: 201 });
+    assert.equal(r.data.type, spec.type);
+    createdEvents.push(r.data);
+  }
+  // Multiple OA rounds are ordinary repeated events; backfilling does not change state.
+  await owner.request('POST', `/api/applications/${appId}/events`, {
+    body: { type: 'OA_RECEIVED', occurredAt: iso(now - 5 * 3600e3), note: 'round 2 received earlier' }, expect: 201,
+  });
+  await owner.request('POST', `/api/applications/${appId}/events`, {
+    body: { type: 'INTERVIEW_COMPLETED', occurredAt: iso(now + 3600e3) }, expect: 400,
+  });
+  const stillInProgress = await owner.request('GET', `/api/applications/${appId}`, { expect: 200 });
+  assert.equal(stillInProgress.data.status, 'IN_PROGRESS');
+  console.log('3 five repeatable event types and future-time rules OK');
 
-  // 8b. 时间线显示用户填的业务时间，不是写库时刻。
-  const tlTxt = (await page.locator('.drawer').textContent()) || '';
-  console.log('8b timeline has 建档 row:', tlTxt.includes('建档'));
-  console.log('8b timeline shows the entered day (09/20):', tlTxt.includes('09/20'));
-  console.log('8b node says what it did to the status:', /→\s*面试/.test(tlTxt));
+  // Calendar only sees INTERVIEW_SCHEDULED, never INTERVIEW_COMPLETED.
+  const cal = await owner.request('GET', '/api/calendar', { expect: 200 });
+  assert.equal(cal.data.items.length, 1);
+  assert.equal(cal.data.items[0].kind, 'INTERVIEW_SCHEDULED');
+  const scheduled = createdEvents[3];
+  await owner.request('POST', '/api/reminders', {
+    body: { eventId: createdEvents[0].id, leadSeconds: 60 }, expect: 400,
+  });
+  // 120s in future - 300s lead => due immediately.
+  await owner.request('POST', '/api/reminders', {
+    body: { eventId: scheduled.id, leadSeconds: 300 }, expect: 200,
+  });
+  await poll('worker-generated interview reminder notification', async () => {
+    const r = await owner.request('GET', '/api/notifications?unread=true', { expect: 200 });
+    return r.data.items.length > 0 ? r.data.items : null;
+  });
+  await owner.request('POST', '/api/notifications/read-all', { expect: 200 });
+  await new Promise((r) => setTimeout(r, 3500));
+  const unreadAfterWait = await owner.request('GET', '/api/notifications?unread=true', { expect: 200 });
+  assert.equal(unreadAfterWait.data.items.length, 0, 'sent reminder must not be duplicated');
 
-  // 8c. 补录一个更早的「初筛」：时间线重排，但当前状态**不变**（它排在面试之前）。
-  const backfillChip = await addEvent(page, 'screen', { at: '2026-09-05T10:00' });
-  console.log('8c backfilling an earlier event keeps the status at 面试:', backfillChip);
-  // 只看时间线的行，别拿整个抽屉的文本找日期：建档行钉在最前面，它的时间就是
-  // 「今天」，所以 indexOf('09/20') 永远命中建档那一行，这个断言以前恒为 false。
-  const rowText = await page
-    .locator('.drawer .timeline-rail')
-    .evaluateAll((els) => els.map((el) => (el.parentElement?.textContent || '').replace(/\s+/g, ' ')));
-  const iBackfilled = rowText.findIndex((t) => t.includes('09/05'));
-  const iInterview = rowText.findIndex((t) => /→\s*面试/.test(t));
-  console.log('8c timeline re-sorted (补录的 09/05 排在面试之前):',
-    iBackfilled >= 0 && iInterview >= 0 && iBackfilled < iInterview);
+  // Editing scheduled time re-arms reminder; changing type away removes reminder and calendar item.
+  await owner.request('PATCH', `/api/applications/${appId}/events/${scheduled.id}`, {
+    body: { occurredAt: iso(now + 4 * 60e3) }, expect: 200,
+  });
+  await poll('updated reminder notification', async () => {
+    const r = await owner.request('GET', '/api/notifications?unread=true', { expect: 200 });
+    return r.data.items.length > 0;
+  });
+  await owner.request('PATCH', `/api/applications/${appId}/events/${scheduled.id}`, {
+    body: { type: 'INTERVIEW_INVITED', occurredAt: iso(now - 30e3) }, expect: 200,
+  });
+  const rems = await owner.request('GET', '/api/reminders', { expect: 200 });
+  assert.equal(rems.data.items.length, 0);
+  const calAfter = await owner.request('GET', '/api/calendar', { expect: 200 });
+  assert.equal(calAfter.data.items.length, 0);
+  console.log('4 reminders, real worker dedupe/sync, calendar OK');
 
-  // 9. 移除最后一个事件 → 状态退回上一格（不会停在一个已不存在的阶段里）。
-  //    移除是破坏性的（事件删了会连带重算岗位状态），所以现在会先弹二次确认：
-  //    点完「移除」还要在弹窗里再确认一次，否则事件仍在、状态不变。
-  await page.locator('.drawer button:has-text("移除")').last().click();
-  await page.waitForSelector('.modal >> text=移除这个事件？');
-  const removeWarns = (await page.locator('.modal').innerText()) || '';
-  console.log('9a destructive 移除 asks for confirmation first:', removeWarns.includes('无法恢复'));
-  console.log('9a it says the 岗位状态 will be recomputed:', removeWarns.includes('重新推导'));
-  await page.click('.modal button:has-text("移除")');
-  await page.waitForTimeout(1500);
-  const afterRemove = (await page.locator('.drawer .status-chip').textContent()).replace(/\s+/g, ' ');
-  console.log('9 removing the last event rolls the status back:', afterRemove);
+  // Attachments upload, ownership, download, delete.
+  const form = new FormData();
+  form.append('file', new Blob(['resume content e2e'], { type: 'text/plain' }), 'resume-e2e.txt');
+  const fileRes = await owner.request('POST', `/api/applications/${appId}/files`, { form, expect: 201 });
+  const fileId = fileRes.data.id;
+  await bob.request('GET', `/api/files/${fileId}/download`, { expect: 404 });
+  const download = await owner.request('GET', `/api/files/${fileId}/download`, { expect: 200 });
+  assert.equal(download.text, 'resume content e2e');
+  const inlinePreview = await owner.request('GET', `/api/files/${fileId}/preview`, { expect: 200 });
+  assert(inlinePreview.headers.get('content-disposition').startsWith('inline'));
+  assert.equal(inlinePreview.text, 'resume content e2e');
+  await owner.request('DELETE', `/api/files/${fileId}`, { expect: 204 });
+  await owner.request('GET', `/api/files/${fileId}`, { expect: 404 });
+  console.log('5 files lifecycle and isolation OK');
 
-  // 10. 终态岗位不被冻结：还能继续加事件（重开就是再加一个更晚的非终态事件）。
-  await page.click('.drawer button[aria-label="关闭"]');
-  await page.waitForTimeout(400);
-  await page.locator(`tbody tr:has-text("${company}")`).first().click();
-  await page.waitForTimeout(600);
-  const endedCanAdd = await page.locator('.drawer button:has-text("＋ 添加事件")').count();
-  console.log('10a ended record still accepts events:', endedCanAdd > 0);
-  const reopenChip = await addEvent(page, 'interview', { label: '加轮面试', at: '2026-09-25T10:00' });
-  console.log('10b reopening an ended record by adding a later event:', reopenChip);
+  // Terminal, reopen, correction in terminal, immutable history.
+  await owner.request('POST', `/api/applications/${appId}/transitions`, {
+    body: { fromStatus: 'IN_PROGRESS', toStatus: 'OFFER' }, expect: 200,
+  });
+  await owner.request('POST', `/api/applications/${appId}/events`, {
+    body: { type: 'OA_RECEIVED', occurredAt: iso(now - 1000) }, expect: 409,
+  });
+  const editTarget = createdEvents[0];
+  await owner.request('PATCH', `/api/applications/${appId}/events/${editTarget.id}`, {
+    body: { note: 'corrected in OFFER' }, expect: 200,
+  });
+  await owner.request('POST', `/api/applications/${appId}/reopen`, {
+    body: { fromStatus: 'OFFER', toStatus: 'APPLIED' }, expect: 400,
+  });
+  await owner.request('POST', `/api/applications/${appId}/reopen`, {
+    body: { fromStatus: 'OFFER', note: 'reopen explicitly' }, expect: 200,
+  });
+  await owner.request('POST', `/api/applications/${appId}/transitions`, {
+    body: { fromStatus: 'IN_PROGRESS', toStatus: 'REJECTED' }, expect: 200,
+  });
+  const history = await owner.request('GET', `/api/applications/${appId}/status-history`, { expect: 200 });
+  assert.equal(history.data.items.length, 5);
+  assert.equal(history.data.items[0].fromStatus, null);
+  console.log('6 OFFER -> reopen -> REJECTED and read-only history OK');
 
-  // 11. 参考流程图的节点是最快的记录入口：点它就预填好事件类型。
-  await page.click('.drawer button[aria-label="关闭"]');
-  await page.waitForTimeout(400);
-  await page.locator(`tbody tr:has-text("${skipCo}")`).first().click();
-  await page.waitForTimeout(600);
-  await page.click('.drawer .flow-node[data-kind="oa"]');
-  await page.waitForSelector('.modal >> text=事件类型');
-  const prefilled = await page.locator('.modal select').inputValue();
-  console.log('11a clicking a flow-chart node pre-fills its kind:', prefilled === 'oa');
-  const modalTxt = (await page.locator('.modal').innerText()) || '';
-  console.log('11a form explains the stage effect:', modalTxt.includes('岗位状态会更新为'));
-  // 11b 旧的固定流程界面已经彻底不在了。
-  console.log('11b no 目标状态 picker anywhere:', !modalTxt.includes('目标状态'));
-  console.log('11b no 子状态 picker anywhere:', !modalTxt.includes('具体进度'));
-  await page.fill('.modal input[type=datetime-local]', '2026-09-08T09:00');
-  await page.click('.modal button:has-text("保存")');
-  await page.waitForTimeout(1400);
+  // Cross-module reads use only the new statuses/events.
+  const activities = await owner.request('GET', `/api/activities?applicationId=${appId}`, { expect: 200 });
+  assert(activities.data.items.some((x) => x.kind === 'STATUS_CHANGE'));
+  assert(activities.data.items.some((x) => x.kind === 'EVENT'));
+  const home = await owner.request('GET', '/api/home', { expect: 200 });
+  assert.equal(home.data.statusCounts.REJECTED, 1);
+  const stats = await owner.request('GET', '/api/analytics?days=30', { expect: 200 });
+  assert(stats.data.reachedCounts.OFFER >= 1 && stats.data.reachedCounts.REJECTED >= 1);
+  assert.equal(stats.data.dailyActivity.length, 30);
 
-  // 12. OA / 作业轮次面板仍在（承载截止提醒与日历），与事件并存。
-  await page.click('.drawer >> text=概览');
-  await page.waitForTimeout(600);
-  const oaOverview = (await page.locator('.drawer').textContent()) || '';
-  console.log('12a OA panel is still the round entry point:',
-    /OA\s*\/\s*作业\s*\(0\)/.test(oaOverview) && oaOverview.includes('新增一轮'));
-  await page.click('.drawer button:has-text("新增一轮")');
-  await page.waitForSelector('.modal >> text=新增一轮测评');
-  await page.fill('.modal input[type=datetime-local] >> nth=2', '2026-09-20T23:59'); // 截止时间
-  await page.click('.modal button:has-text("保存")');
-  await page.waitForTimeout(1200);
-  const oaAfter = (await page.locator('.drawer').textContent()) || '';
-  console.log('12b OA round listed with due:',
-    /OA\s*\/\s*作业\s*\(1\)/.test(oaAfter) && oaAfter.includes('截止'));
+  await owner.request('PATCH', '/api/preferences', {
+    body: { timezone: 'Asia/Shanghai', defaultReminderLeadSeconds: 3600 }, expect: 200,
+  });
+  await owner.request('PATCH', '/api/preferences', { body: { timezone: 'Mars/Invalid' }, expect: 400 });
 
-  // 13. 「投递」事件的时间就是投递时间（漏斗与等待天数读这个快照字段）。
-  await page.click('.drawer button[aria-label="关闭"]');
-  await page.waitForTimeout(300);
-  await page.locator(`tbody tr:has-text("${company}")`).first().click();
-  await page.waitForTimeout(600);
-  await page.click('.drawer >> text=概览');
-  await page.waitForTimeout(500);
-  const submittedTxt = (await page.locator('.drawer').textContent()) || '';
-  console.log('13 投递时间 shows the 投递 event day (2026/09/01):',
-    /投递时间\s*2026\/09\/01/.test(submittedTxt));
+  const snippet = await owner.request('POST', '/api/snippets', {
+    body: { title: 'Intro', content: 'Hello, I am...' }, expect: 201,
+  });
+  await bob.request('GET', `/api/snippets/${snippet.data.id}`, { expect: 404 });
+  await owner.request('PATCH', `/api/snippets/${snippet.data.id}`, { body: { content: 'Updated intro' }, expect: 200 });
+  await owner.request('DELETE', `/api/snippets/${snippet.data.id}`, { expect: 204 });
 
-  // 14. 表格列宽（公司与岗位）：默认按内容自适应，长名字不再被旧的固定 150px 截断；
-  //     表头分隔线可拖拽调整、跨刷新保留，双击手柄 /「重置列宽」回到自动宽度。
-  const longCo = '某某某科技（深圳）有限公司' + String(Date.now()).slice(-4);
-  const longPos = '高级后端开发工程师（Go / 云原生方向）';
-  // 上一节结束时抽屉还开着，它的 backdrop 会吃掉侧边栏的点击。
-  await page.click('.drawer button[aria-label="关闭"]');
-  await page.waitForTimeout(400);
-  await page.locator('a:has-text("求职数据库")').first().click();
-  await page.waitForSelector('text=求职数据库');
-  await page.click('button:has-text("＋ 新增岗位")');
-  await page.fill('#cf-company', longCo);
-  await page.fill('#cf-pos', longPos);
-  await page.click('button:has-text("创建")');
-  await page.waitForSelector(`tbody tr:has-text("${longCo}")`, { timeout: 7000 });
+  const view = await owner.request('POST', '/api/views', {
+    body: { name: 'Rejected with OA', statuses: ['REJECTED'], eventTypes: ['OA_RECEIVED'] }, expect: 201,
+  });
+  const filtered = await owner.request('GET', `/api/views/${view.data.id}/applications`, { expect: 200 });
+  assert.equal(filtered.data.items.length, 1);
+  assert.equal(filtered.data.items[0].id, appId);
+  await owner.request('POST', '/api/views', {
+    body: { name: 'Bad', statuses: ['LEGACY_STAGE'], eventTypes: [] }, expect: 400,
+  });
 
-  const cellFit = await page.evaluate((co) => {
-    const row = [...document.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes(co));
-    const tds = row.querySelectorAll('td');
-    const company = tds[1].querySelector('span.ellipsis');
-    const position = tds[2].querySelector('span.ellipsis');
-    return {
-      company: company.scrollWidth <= company.clientWidth + 1,
-      position: position.scrollWidth <= position.clientWidth + 1,
-      companyTextWidth: company.scrollWidth,
-    };
-  }, longCo);
-  console.log('14a 公司 / 岗位默认就显示全（未被 .ellipsis 截断）:', cellFit.company && cellFit.position);
-  console.log('14a 公司名宽于旧的固定 150px（旧布局必然截断）:', cellFit.companyTextWidth > 150);
+  // JD parser never writes applications and rejects SSRF targets.
+  const beforeApps = await owner.request('GET', '/api/applications', { expect: 200 });
+  const parsed = await owner.request('POST', '/api/jd/parse', {
+    body: { text: 'Company: Parsed Co\nPosition: Platform Engineer\nBuild Go services' }, expect: 200,
+  });
+  assert.equal(parsed.data.company, 'Parsed Co');
+  await owner.request('POST', '/api/jd/parse', { body: { url: 'http://127.0.0.1/admin' }, expect: 400 });
+  const afterApps = await owner.request('GET', '/api/applications', { expect: 200 });
+  assert.equal(afterApps.data.items.length, beforeApps.data.items.length);
 
-  const headerWidths = () => page.$$eval('thead th', (ths) => ths.map((th) => Math.round(th.getBoundingClientRect().width)));
-  const widthsBefore = await headerWidths();
-  const companyHandle = await page.locator('thead th.col-head:has-text("公司") .col-resize').boundingBox();
-  await page.mouse.move(companyHandle.x + companyHandle.width / 2, companyHandle.y + companyHandle.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(companyHandle.x + companyHandle.width / 2 + 80, companyHandle.y + companyHandle.height / 2, { steps: 10 });
-  await page.mouse.up();
-  await page.waitForTimeout(300);
-  const widthsDragged = await headerWidths();
-  console.log('14b 拖公司列表头手柄可加宽 ~80px:', widthsDragged[1] - widthsBefore[1] >= 76);
-  console.log('14b 拖动只影响被拖的那一列:', widthsDragged[2] === widthsBefore[2]);
+  // Search and CSV import/export.
+  const csvText = `company,position,notes\nCSV Alpha ${stamp},Engineer,from csv\nCSV Beta ${stamp},Designer,from csv\n`;
+  const importForm = new FormData();
+  importForm.append('file', new Blob([csvText], { type: 'text/csv' }), 'import.csv');
+  const imported = await owner.request('POST', '/api/transfers/import', { form: importForm, expect: 201 });
+  assert.equal(imported.data.created, 2);
+  const searchHit = await owner.request('GET', `/api/search?q=${encodeURIComponent('CSV Alpha ' + stamp)}`, { expect: 200 });
+  assert.equal(searchHit.data.items.length, 1);
+  assert.equal(searchHit.data.items[0].status, 'APPLIED');
+  const badImportForm = new FormData();
+  badImportForm.append('file', new Blob([`company,position,status\nForbiddenCSV,Role,OFFER\n`], { type: 'text/csv' }), 'bad.csv');
+  await owner.request('POST', '/api/transfers/import', { form: badImportForm, expect: 400 });
+  await owner.request('POST', '/api/applications', { body: { company: '=1+1', position: 'Formula Test' }, expect: 201 });
+  const exported = await owner.request('GET', '/api/transfers/export', { expect: 200 });
+  assert(exported.text.includes("'=1+1"));
+  console.log('6b search and CSV import/export OK');
 
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForSelector(`tbody tr:has-text("${longCo}")`, { timeout: 7000 });
-  const widthsReloaded = await headerWidths();
-  console.log('14c 手动列宽跨刷新保留:', widthsReloaded[1] === widthsDragged[1]);
-
-  await page.locator('thead th.col-head:has-text("公司") .col-resize').dblclick();
-  await page.waitForTimeout(300);
-  const widthsReset = await headerWidths();
-  console.log('14d 双击手柄恢复按内容自适应的宽度:', Math.abs(widthsReset[1] - widthsBefore[1]) <= 2);
-  const stored = await page.evaluate(() => localStorage.getItem('offerlog:db-col-widths'));
-  console.log('14d 重置后本地不再留手动宽度:', stored === '{}');
-
-  console.log('E2E JS errors:', errors.length ? errors : 'none');
-  await browser.close();
-})().catch((e) => { console.error('E2E FAIL', e.message); process.exit(1); });
+  // Explicit cascade delete on owned data, then logout invalidates session.
+  const disposable = await owner.request('POST', '/api/applications', {
+    body: { company: 'Delete Me', position: 'Temp' }, expect: 201,
+  });
+  await owner.request('DELETE', `/api/applications/${disposable.data.id}`, { expect: 204 });
+  await owner.request('GET', `/api/applications/${disposable.data.id}`, { expect: 404 });
+  await owner.request('POST', '/api/auth/logout', { expect: 204 });
+  await owner.request('GET', '/api/me', { expect: 401 });
+  console.log('E2E PASS: complete new OfferLog backend lifecycle and all peripheral modules');
+})().catch((err) => { console.error(err); process.exit(1); });

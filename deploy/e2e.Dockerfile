@@ -1,12 +1,6 @@
-# E2E runner image: Playwright browsers come preinstalled in the base image
-# (PLAYWRIGHT_BROWSERS_PATH=/ms-playwright); keep the npm playwright version
-# pinned to the same release as the base image tag.
-FROM mcr.microsoft.com/playwright:v1.59.1-noble
+# Backend contract E2E runner: pure Node fetch smoke/E2E against the new /api.
+FROM node:22-alpine
 
 WORKDIR /work
-COPY scripts/package*.json ./
-RUN npm ci
-COPY scripts/*.cjs ./
-
-# E2E_BASE / E2E_EMAIL / E2E_PASSWORD are provided by compose.test.yaml
+COPY scripts/e2e.cjs scripts/smoke.cjs ./
 CMD ["node", "e2e.cjs"]

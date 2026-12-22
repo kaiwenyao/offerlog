@@ -1,4 +1,3 @@
-// Command api runs the OfferLog HTTP API (frontend static files + /api/v1).
 package main
 
 import (
@@ -8,96 +7,71 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
+	"strings"
 	"syscall"
+	"time"
 
 	"offerlog/backend/internal/bootstrap"
-	"offerlog/backend/internal/platform/config"
-	"offerlog/backend/internal/platform/migrate"
-	"offerlog/backend/internal/platform/observability"
+
+	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	cfg, err := config.Load()
+	gin.SetMode(gin.ReleaseMode)
+	logger := newLogger()
+	cfg, err := bootstrap.LoadConfig()
 	if err != nil {
-		slog.Error("config", "error", err)
+		logger.Error("invalid configuration", "error", err)
 		os.Exit(1)
 	}
-	observability.Init(cfg.App.LogLevel)
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	app, err := bootstrap.New(ctx, cfg)
+	app, err := bootstrap.New(ctx, cfg, logger)
 	if err != nil {
-		slog.Error("bootstrap", "error", err)
+		logger.Error("bootstrap failed", "error", err)
 		os.Exit(1)
 	}
-	defer app.DB.Close()
+	defer app.Close()
 
-	// Run migrations once before serving (single migrating process).
-	if err := migrate.Up(ctx, app.DB.Pool()); err != nil {
-		slog.Error("migrate", "error", err)
-		os.Exit(1)
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           app.Router,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
-
-	// Serve static frontend if a dist directory exists next to the binary or
-	// under ./frontend/dist.
-	srv := &http.Server{Addr: cfg.HTTP.Addr, Handler: staticHandler(app, cfg)}
 	errCh := make(chan error, 1)
-	go func() { errCh <- srv.ListenAndServe() }()
-	slog.Info("api listening", "addr", cfg.HTTP.Addr)
+	go func() {
+		logger.Info("api listening", "addr", cfg.HTTPAddr)
+		errCh <- srv.ListenAndServe()
+	}()
 
 	select {
+	case <-ctx.Done():
 	case err := <-errCh:
-		if !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("server", "error", err)
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("api server failed", "error", err)
 			os.Exit(1)
 		}
-	case <-ctx.Done():
-		slog.Info("shutting down")
-		shutCtx := context.Background()
-		_ = srv.Shutdown(shutCtx)
+		return
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("graceful shutdown failed", "error", err)
 	}
 }
 
-func staticHandler(app *bootstrap.App, cfg config.Config) http.Handler {
-	apiHandler := app.Handler()
-	exeDir, _ := os.Executable()
-	exeParent := filepath.Dir(filepath.Dir(exeDir))
-	candidates := []string{
-		"/srv",
-		filepath.Join(exeParent, "frontend", "dist"),
-		filepath.Join(cfg.App.DataDir, "..", "frontend", "dist"),
-		"../frontend/dist",
-		"./frontend/dist",
-		"./dist",
+func newLogger() *slog.Logger {
+	level := slog.LevelInfo
+	switch strings.ToLower(os.Getenv("LOG_LEVEL")) {
+	case "debug":
+		level = slog.LevelDebug
+	case "warn", "warning":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
 	}
-	var dist string
-	for _, c := range candidates {
-		if st, err := os.Stat(c); err == nil && st.IsDir() {
-			dist = c
-			break
-		}
-	}
-	if dist == "" {
-		// API-only mode (dev).
-		return apiHandler
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(r.URL.Path) >= 5 && r.URL.Path[:5] == "/api/" {
-			apiHandler.ServeHTTP(w, r)
-			return
-		}
-		if r.URL.Path == "/health/live" || r.URL.Path == "/health/ready" {
-			apiHandler.ServeHTTP(w, r)
-			return
-		}
-		p := filepath.Join(dist, filepath.Clean(r.URL.Path))
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			http.ServeFile(w, r, p)
-			return
-		}
-		http.ServeFile(w, r, filepath.Join(dist, "index.html")) // SPA fallback
-	})
+	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 }

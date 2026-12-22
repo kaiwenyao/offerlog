@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# Start a local postgres for OfferLog dev (Docker).
+# Start or reuse a local development PostgreSQL container on :5433.
+# Existing containers and their data are never removed by this script.
 set -euo pipefail
-NAME=offerlog-pg-dev
-if docker ps --format '{{.Names}}' | grep -q "^${NAME}$"; then
-  echo "postgres ${NAME} already running"
-  exit 0
+NAME="${DEV_PG_NAME:-offerlog-pg-dev}"
+PORT="${DEV_PG_PORT:-5433}"
+if docker ps -a --format '{{.Names}}' | grep -q "^${NAME}$"; then
+  docker start "${NAME}" >/dev/null
+  echo "started existing postgres container ${NAME} on :${PORT}"
+else
+  docker run -d --name "${NAME}" \
+    -e POSTGRES_USER=offerlog -e POSTGRES_PASSWORD=offerlog \
+    -e POSTGRES_DB=offerlog \
+    -p "${PORT}:5432" postgres:17-alpine >/dev/null
+  echo "created postgres container ${NAME} on :${PORT}"
 fi
-docker rm -f ${NAME} 2>/dev/null || true
-docker run -d --name ${NAME} \
-  -e POSTGRES_USER=offerlog -e POSTGRES_PASSWORD=offerlog \
-  -e POSTGRES_DB=offerlog \
-  -p 5433:5432 postgres:17-alpine
-echo "waiting for postgres..."
-for i in $(seq 1 30); do
-  if docker exec ${NAME} pg_isready -U offerlog >/dev/null 2>&1; then
-    echo "postgres ready on localhost:5433"
+for _ in $(seq 1 30); do
+  if docker exec "${NAME}" pg_isready -U offerlog -d offerlog >/dev/null 2>&1; then
+    echo "postgres ready on localhost:${PORT}"
     exit 0
   fi
   sleep 1
