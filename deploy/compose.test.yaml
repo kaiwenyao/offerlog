@@ -12,7 +12,7 @@
 # 设计：
 #   - postgres 用 tmpfs —— 数据即弃、跑得快；每次 run 都是干净状态。
 #   - integration：源码由 deploy/integration.Dockerfile COPY 进镜像（不 bind
-#     mount —— Jenkins 经宿主 socket 跑 compose 时挂不到工作区），TEST_DATABASE_URL
+#     mount —— 源码随镜像层固定，--build 保证测的是当前源码），TEST_DATABASE_URL
 #     指向 postgres 服务；模块在镜像层（build 期 go mod download），编译缓存放
 #     命名卷 go_build，二次运行只增量编译。
 #   - e2e：轻量 Node 22 容器直接对全新 /api 契约跑端到端验收（含真实 worker 通知）。
@@ -33,9 +33,8 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U offerlog -d offerlog"]
       # 稳态 10s。3s 间隔在 CI 并发时会把 docker exec 堆成死亡螺旋：健康检查
-      # 一旦耗时超过间隔（节点掉线时实测 45s），未返回的检查就无限累积，压垮
-      # dockerd 与 kubelet 共用的那个 containerd —— kubelet 的 PLEG 随之超时，
-      # 节点 NodeNotReady，Pod（含 Jenkins 控制器自身）被 taint 驱逐。
+      # 一旦耗时超过间隔（节点高负载时实测 45s），未返回的检查就无限累积，
+      # 压垮 dockerd 与宿主机上的其他容器。
       # start_interval 让启动阶段仍按 1s 快速探测，不牺牲栈就绪速度。
       interval: 10s
       timeout: 3s
@@ -116,9 +115,8 @@ services:
 
   integration:
     profiles: ["integration"]
-    # 源码在镜像构建期 COPY 进去（见 deploy/integration.Dockerfile）——Jenkins
-    # 的 k8s agent 经宿主节点 docker socket 跑 compose，bind mount 的 Pod
-    # 工作区路径在宿主机上不存在，会静默挂成空目录。
+    # 源码在镜像构建期 COPY 进去（见 deploy/integration.Dockerfile），配合
+    # run --build 保证容器里跑的始终是本次构建的源码，与挂载路径无关。
     build:
       context: ..
       dockerfile: deploy/integration.Dockerfile
