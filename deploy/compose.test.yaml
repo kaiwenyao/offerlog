@@ -33,8 +33,9 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U offerlog -d offerlog"]
       # 稳态 10s。3s 间隔在 CI 并发时会把 docker exec 堆成死亡螺旋：健康检查
-      # 一旦耗时超过间隔（节点高负载时实测 45s），未返回的检查就无限累积，
-      # 压垮 dockerd 与宿主机上的其他容器。
+      # 一旦耗时超过间隔（节点掉线时实测 45s），未返回的检查就无限累积，压垮
+      # dockerd 与 kubelet 共用的那个 containerd —— kubelet 的 PLEG 随之超时，
+      # 节点 NodeNotReady，Pod（含 Jenkins 控制器自身）被 taint 驱逐。
       # start_interval 让启动阶段仍按 1s 快速探测，不牺牲栈就绪速度。
       interval: 10s
       timeout: 3s
@@ -81,8 +82,9 @@ services:
     volumes:
       - objects_test:/data/objects
     ports:
-      # localhost-only: 方便本地用浏览器连进测试栈排查
-      - "127.0.0.1:8082:8080"
+      # localhost-only: 方便本地用浏览器连进测试栈排查；CI 设 API_PORT=0
+      # 由 Docker 分配随机空闲端口，避免并行构建互相抢 8082。
+      - "127.0.0.1:${API_PORT:-8082}:8080"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
       # 间隔理由同 postgres：稳态 10s，启动期 1s 快速探测。
