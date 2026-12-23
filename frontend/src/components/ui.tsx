@@ -1,149 +1,173 @@
 import type { ReactNode } from 'react'
-import { comboLabel, statusMeta } from '../lib/status'
-import { Badge, Button, Card, Dialog } from '../ds'
+import { AlertCircle, Inbox } from 'lucide-react'
+import { Badge, Button, Dialog } from '../ds'
+import { errorMessage } from '../lib/api'
+import { STATUS_META } from '../lib/status'
+import { EVENT_TYPE_META } from '../lib/events'
+import type { EventType, Status } from '../lib/types'
 
-/**
- * Status pill. Keeps the `.status-chip` hook the Playwright suites assert on
- * while rendering the design's dot + label badge.
- *
- * Status badge. With a substatus it shows the concrete progress（「准备 OA」
- * 而不是笼统的「OA / 作业」），方案 §5。子状态为空时保持大阶段标签。
- */
-export function StatusChip({ status, substatus }: { status: string; substatus?: string | null }) {
-  const m = statusMeta(status)
-  const label = substatus ? comboLabel(status, substatus) : m.label
+export function Spinner() {
+  return <span className="spinner" aria-hidden="true" />
+}
+
+export function PageSpinner({ label = '加载中…' }: { label?: string }) {
   return (
-    <Badge className="status-chip" tone={m.tone} dot>
-      {label}
+    <div className="loading-state" role="status">
+      <Spinner />
+      <span className="sr-only">{label}</span>
+      <span className="muted small" aria-hidden="true">
+        {label}
+      </span>
+    </div>
+  )
+}
+
+export function StatusBadge({ status }: { status: Status }) {
+  const meta = STATUS_META[status]
+  return (
+    <Badge tone={meta.tone} dot style={{ height: 24, fontSize: 12, padding: '0 10px' }}>
+      {meta.label}
     </Badge>
   )
 }
 
-/**
- * Colour marker used by group headers, board columns and the activity feed.
- * Square, matching the system's registration-mark language.
- */
-export function Dot({ color, size = 7 }: { color: string; size?: number }) {
-  return <span aria-hidden style={{ width: size, height: size, background: color, flex: '0 0 auto' }} />
-}
-
-export function Modal({
-  title,
-  onClose,
-  children,
-  footer,
-  width,
-}: {
-  title: string
-  onClose: () => void
-  children: ReactNode
-  footer?: ReactNode
-  width?: number
-}) {
+export function EventTypeBadge({ type }: { type: EventType }) {
+  const meta = EVENT_TYPE_META[type]
   return (
-    <Dialog title={title} onClose={onClose} footer={footer} width={width}>
-      {children}
-    </Dialog>
+    <span className={`event-badge ${meta.category === 'OA' ? 'event-badge-oa' : 'event-badge-interview'}`}>
+      <span className="event-badge-kind">{meta.categoryLabel}</span>
+      <span>{meta.label}</span>
+    </span>
   )
 }
 
-/**
- * 二次确认弹窗（破坏性操作专用）。
- *
- * 附件、备注、时间线事件、自定义属性、面试 / OA / 待办的删除都是硬删、不可撤销，
- * 而它们的按钮往往就挨着「预览」「下载」。确认框必须说清**后果**（删的是什么、
- * 会连带什么），而不是一句「确定删除？」——所以正文由调用方传入。
- *
- * 确认按钮在 `pending` 期间禁用，避免连点发出两次删除。
- *
- * `error` 必须显示在**弹窗内**：删除失败时弹窗还开着（pending 回到 false），而
- * 页面顶部的错误文案在 backdrop 后面——用户只会看到「点了确认没反应」。
- */
-export function ConfirmDialog({
+export function EmptyState({
   title,
+  description,
+  action,
+}: {
+  title: string
+  description?: string
+  action?: ReactNode
+}) {
+  return (
+    <div className="empty-state">
+      <Inbox size={28} aria-hidden="true" className="empty-icon" />
+      <p className="empty-title">{title}</p>
+      {description && <p className="empty-desc">{description}</p>}
+      {action && <div style={{ marginTop: 'var(--space-3)' }}>{action}</div>}
+    </div>
+  )
+}
+
+export function ErrorBanner({
+  error,
+  onRetry,
+  onClose,
+}: {
+  error: unknown
+  onRetry?: () => void
+  onClose?: () => void
+}) {
+  if (!error) return null
+  return (
+    <div className="alert alert-error" role="alert">
+      <AlertCircle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+      <div style={{ flex: 1, minWidth: 0, overflowWrap: 'break-word' }}>{errorMessage(error)}</div>
+      {onRetry && (
+        <Button size="sm" variant="secondary" onClick={onRetry}>
+          重试
+        </Button>
+      )}
+      {onClose && (
+        <Button size="sm" variant="ghost" onClick={onClose} aria-label="关闭错误提示">
+          ✕
+        </Button>
+      )}
+    </div>
+  )
+}
+
+export function NoticeBanner({
   children,
-  confirmLabel = '删除',
+  tone = 'info',
+}: {
+  children: ReactNode
+  tone?: 'info' | 'warning' | 'success'
+}) {
+  if (!children) return null
+  const cls = tone === 'success' ? 'alert-success' : tone === 'warning' ? 'alert-warning' : 'alert-info'
+  return (
+    <div className={`alert ${cls}`} role="status" aria-live="polite">
+      <div>{children}</div>
+    </div>
+  )
+}
+
+export function PageHeader({
+  title,
+  subtitle,
+  actions,
+}: {
+  title: string
+  subtitle?: string
+  actions?: ReactNode
+}) {
+  return (
+    <div className="page-header">
+      <div style={{ minWidth: 0 }}>
+        <h1 className="page-title">{title}</h1>
+        {subtitle && <p className="page-subtitle">{subtitle}</p>}
+      </div>
+      {actions && <div className="page-actions">{actions}</div>}
+    </div>
+  )
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = '确认删除',
+  cancelLabel = '取消',
   danger = true,
-  pending = false,
+  loading = false,
   error,
   onConfirm,
   onClose,
 }: {
+  open: boolean
   title: string
-  children: ReactNode
+  description?: ReactNode
   confirmLabel?: string
-  /** 破坏性操作默认用警示色；「确实要继续」类确认可关掉。 */
+  cancelLabel?: string
   danger?: boolean
-  pending?: boolean
-  /** 失败原因：在弹窗内显示，否则会被 backdrop 盖住而看起来「没反应」。 */
-  error?: string
+  loading?: boolean
+  error?: unknown
   onConfirm: () => void
   onClose: () => void
 }) {
   return (
     <Dialog
+      open={open}
       title={title}
-      onClose={onClose}
-      width={420}
+      onClose={() => {
+        if (!loading) onClose()
+      }}
+      width={460}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={pending}>
-            取消
+          <Button variant="secondary" type="button" onClick={onClose} disabled={loading}>
+            {cancelLabel}
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={pending}
-            onClick={onConfirm}
-            style={danger ? { background: 'var(--danger)', borderColor: 'var(--danger)' } : undefined}
-          >
-            {pending ? <Spinner size={14} /> : confirmLabel}
+          <Button variant={danger ? 'danger' : 'primary'} type="button" onClick={onConfirm} disabled={loading}>
+            {loading ? '处理中…' : confirmLabel}
           </Button>
         </>
       }
     >
-      <div style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text-muted)' }}>{children}</div>
-      {error && (
-        <div style={{ marginTop: 10 }}>
-          <ErrorText>{error}</ErrorText>
-        </div>
-      )}
+      {description && <div style={{ color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: 'var(--space-3)' }}>{description}</div>}
+      <ErrorBanner error={error} />
     </Dialog>
   )
-}
-
-export function Spinner({ size = 18 }: { size?: number }) {
-  return <span className="spinner" role="status" aria-label="加载中" style={{ width: size, height: size }} />
-}
-
-export function PageSpinner() {
-  return (
-    <div style={{ display: 'grid', placeItems: 'center', padding: 'var(--space-16) 0' }}>
-      <Spinner size={22} />
-    </div>
-  )
-}
-
-export function EmptyHint({ children }: { children: ReactNode }) {
-  return (
-    <Card padding="var(--space-6)" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', alignItems: 'center' }}>
-        {children}
-      </div>
-    </Card>
-  )
-}
-
-export function ErrorText({ children }: { children: ReactNode }) {
-  return (
-    <p role="alert" className="err">
-      {children}
-    </p>
-  )
-}
-
-/** Tabular figure — dates, counts, ids. Barlow's lining numerals align in
- *  columns without switching to a monospace face. */
-export function Num({ children, color }: { children: ReactNode; color?: string }) {
-  return <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12, color }}>{children}</span>
 }

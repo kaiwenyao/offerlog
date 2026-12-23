@@ -48,22 +48,7 @@ export interface TagProps extends React.HTMLAttributes<HTMLSpanElement> {
 
 export function Tag({ selected = false, onRemove, onClick, style, children, ...rest }: TagProps) {
   return (
-    <span
-      onClick={onClick}
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      aria-pressed={onClick ? selected : undefined}
-      onKeyDown={
-        onClick
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                onClick(e as unknown as React.MouseEvent<HTMLSpanElement>)
-              }
-            }
-          : undefined
-      }
-      className="ds-tag"
+    <span className="ds-tag" data-selected={selected || undefined}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -81,7 +66,23 @@ export function Tag({ selected = false, onRemove, onClick, style, children, ...r
       }}
       {...rest}
     >
-      {children}
+      {onClick ? (
+        <button
+          type="button"
+          aria-pressed={selected}
+          onClick={onClick as unknown as React.MouseEventHandler<HTMLButtonElement>}
+          style={{
+            all: 'unset',
+            cursor: 'pointer',
+            color: 'inherit',
+            font: 'inherit',
+          }}
+        >
+          {children}
+        </button>
+      ) : (
+        children
+      )}
       {onRemove && (
         <button
           type="button"

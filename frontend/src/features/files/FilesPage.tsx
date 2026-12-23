@@ -1,241 +1,160 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, ApiError, fmtBytes, fmtDate } from '../../lib/api'
-import { queryListState } from '../../lib/queryState'
-import { FILE_CATEGORIES } from '../../lib/files'
-import type { FileItem } from '../../lib/types'
-import { Button, Card, LinkButton, Tag } from '../../ds'
-import { Icon } from '../../components/Icon'
-import { EmptyHint, ErrorText, ConfirmDialog, Num, PageSpinner, Spinner } from '../../components/ui'
-import { FileTile } from '../database/tabs'
-import { CategorySelect, FileViewerModal, useDropUpload, useUpdateCategory } from './shared'
-
-const ACCEPTED_UPLOADS = '.pdf,.docx,.txt,.png,.jpg,.jpeg'
-const QUOTA_BYTES = 5 * 1024 * 1024 * 1024
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, LinkButton, Select } from '../../ds'
+import { api, fetchAllPages } from '../../lib/api'
+import { formatBytes, formatDateTime } from '../../lib/datetime'
+import { downloadUrl } from '../../lib/files'
+import { qk } from '../../lib/keys'
+import type { Application, Attachment } from '../../lib/types'
+import { FilePreviewDialog } from '../../components/attachments'
+import { ConfirmDialog, EmptyState, ErrorBanner, PageHeader, PageSpinner } from '../../components/ui'
 
 export function FilesPage() {
   const qc = useQueryClient()
-  const [err, setErr] = useState('')
-  const [filter, setFilter] = useState('all')
-  const [uploadCat, setUploadCat] = useState('other')
-  const [viewing, setViewing] = useState<FileItem | null>(null)
-  // 删除的是存储里的原件，且按钮就挨着「预览」「下载」——先过确认弹窗。
-  const [pendingDel, setPendingDel] = useState<FileItem | null>(null)
-  // 删除失败要显示在弹窗里，否则错误文案会被 backdrop 盖住，看起来「点了没反应」。
-  const [delErr, setDelErr] = useState('')
+  const [selectedAppId, setSelectedAppId] = useState('')
+  const [previewFile, setPreviewFile] = useState<Attachment | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Attachment | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<unknown>(null)
 
-  const q = useQuery({ queryKey: ['files'], queryFn: () => api.get<{ items: FileItem[] }>('/api/v1/files') })
-
-  const del = useMutation({
-    mutationFn: (id: string) => api.del(`/api/v1/files/${id}`),
-    onSuccess: () => {
-      setDelErr('')
-      setPendingDel(null)
-      qc.invalidateQueries({ queryKey: ['files'] })
-    },
-    onError: (e: unknown) => setDelErr(e instanceof ApiError ? e.message : '删除失败'),
+  const appsQuery = useQuery({
+    queryKey: qk.applications(),
+    queryFn: () => fetchAllPages<Application>('/api/applications', { limit: 200 }),
+  })
+  const filesQuery = useQuery({
+    queryKey: qk.files(selectedAppId || 'all'),
+    queryFn: () =>
+      fetchAllPages<Attachment>('/api/files', {
+        limit: 200,
+        query: { applicationId: selectedAppId || undefined },
+      }),
   })
 
-  const recat = useUpdateCategory(setErr)
+  const apps = appsQuery.data ?? []
+  const appById = useMemo(() => new Map(apps.map((a) => [a.id, a])), [apps])
+  const files = filesQuery.data ?? []
 
-  const up = useMutation({
-    mutationFn: (f: File) => {
-      const fd = new FormData()
-      fd.append('file', f)
-      fd.append('category', uploadCat)
-      return api.post('/api/v1/files', fd, true)
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['files'] }),
-    onError: (e: unknown) => setErr(e instanceof ApiError ? e.message : '上传失败'),
-  })
-
-  // 文件拖进浏览器任意位置松开即上传，类别用下拉当前选中值（多文件逐个传）。
-  const drop = useDropUpload(async (files) => {
-    for (const f of files) {
-      try {
-        await up.mutateAsync(f)
-      } catch {
-        /* surfaced through the mutation's onError */
-      }
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await api.del(`/api/files/${deleteTarget.id}`)
+      setDeleteTarget(null)
+      await qc.invalidateQueries({ queryKey: qk.filesRoot })
+      await filesQuery.refetch()
+    } catch (err) {
+      setDeleteError(err)
+    } finally {
+      setDeleting(false)
     }
-  }, '松开鼠标，上传到文件库')
-
-  const files = useMemo(
-    () => (q.data?.items ?? []).filter((f) => f.status !== 'deleted' && f.status !== 'failed'),
-    [q.data],
-  )
-  const counts = useMemo(() => {
-    const map: Record<string, number> = { all: files.length }
-    for (const f of files) map[f.category] = (map[f.category] ?? 0) + 1
-    return map
-  }, [files])
-
-  const used = files.reduce((sum, f) => sum + f.size_bytes, 0)
-  const shown = filter === 'all' ? files : files.filter((f) => f.category === filter)
-  const filesState = queryListState(q)
+  }
 
   return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {drop.banner}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        {[{ key: 'all', label: '全部' }, ...FILE_CATEGORIES].map((c) => (
-          <Tag key={c.key} selected={filter === c.key} onClick={() => setFilter(c.key)}>
-            {c.label} {counts[c.key] ?? 0}
-          </Tag>
-        ))}
-        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--text-muted)' }}>
-          <select
-            aria-label="上传类别"
-            value={uploadCat}
-            onChange={(e) => setUploadCat(e.target.value)}
-            style={{
-              height: 'var(--control-h-sm)',
-              borderRadius: 'var(--radius-control)',
-              border: '1px solid var(--border)',
-              background: 'var(--surface)',
-              fontSize: 'var(--text-13)',
-              padding: '0 8px',
-              color: 'var(--text)',
-            }}
-          >
-            {FILE_CATEGORIES.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-          <span className="meter slim" style={{ width: 120, flex: '0 0 auto' }}>
-            <span style={{ width: `${Math.min(100, (used / QUOTA_BYTES) * 100)}%`, background: 'var(--accent)' }} />
-          </span>
-          已用 <Num color="var(--text)">{fmtBytes(used)}</Num> / 5 GB
-          <label style={{ display: 'inline-flex' }}>
-            <Button variant="primary" size="sm" onClick={() => document.getElementById('files-upload')?.click()}>
-              {up.isPending ? <Spinner size={14} /> : <Icon name="upload" size={14} />}＋ 上传文件
-            </Button>
-            <input
-              id="files-upload"
-              type="file"
-              style={{ display: 'none' }}
-              accept={ACCEPTED_UPLOADS}
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                if (f) up.mutate(f)
-                e.target.value = ''
-              }}
+    <div className="page">
+      <PageHeader
+        title="文件库"
+        subtitle="全局查看所有已上传附件；可按申请筛选并直接预览或下载，附件操作不会改变大状态。"
+      />
+      <div className="panel">
+        <div className="stack-sm">
+          <div style={{ maxWidth: 420 }}>
+            <Select
+              label="按申请筛选"
+              value={selectedAppId}
+              options={[
+                { value: '', label: '全部申请' },
+                ...apps.map((a) => ({ value: a.id, label: `${a.company} · ${a.position}` })),
+              ]}
+              onChange={(e) => setSelectedAppId(e.target.value)}
             />
-          </label>
-        </span>
+          </div>
+          <div className="row-between muted small">
+            <span>共 {files.length} 个附件</span>
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>
+            需要上传新附件？进入对应申请详情页的「附件」区上传。 <Link to="/applications">前往申请库</Link>
+          </p>
+          {appsQuery.isError && (
+            <ErrorBanner error={appsQuery.error} onRetry={() => void appsQuery.refetch()} />
+          )}
+        </div>
       </div>
 
-      <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-        私有存储：PDF/DOCX/TXT/PNG/JPEG，单文件 ≤ 20 MiB。文件可拖进页面任意位置松开上传。PDF/图片/TXT
-        可在线预览，DOCX 需下载查看；类别传错了在行内直接改。
-      </p>
-
-      {err && <ErrorText>{err}</ErrorText>}
-
-      {filesState === 'loading' ? (
-        <PageSpinner />
-      ) : filesState === 'error' ? (
-        <EmptyHint>
-          <ErrorText>文件列表加载失败，请重试</ErrorText>
-          <Button variant="secondary" size="sm" onClick={() => q.refetch()} style={{ marginTop: 10 }}>
-            重试
-          </Button>
-        </EmptyHint>
-      ) : shown.length === 0 ? (
-        <EmptyHint>
-          <p style={{ margin: 0 }}>{files.length === 0 ? '还没有文件' : '这个分类下还没有文件'}</p>
-          <p style={{ margin: 0, fontSize: 13 }}>从岗位详情或这里上传简历等文件。</p>
-        </EmptyHint>
-      ) : (
-        <Card padding={0}>
-          <div className="tbl-scroll">
-            <table className="tbl" style={{ minWidth: 780 }}>
-              <thead>
-                <tr>
-                  <th>文件</th>
-                  <th style={{ width: 96 }}>类别</th>
-                  <th style={{ width: 92 }}>大小</th>
-                  <th style={{ width: 180 }}>关联岗位</th>
-                  <th style={{ width: 108 }}>上传时间</th>
-                  <th style={{ width: 130 }} />
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((f) => (
-                  <tr key={f.id}>
-                    <td>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                        <FileTile name={f.name} />
-                        <span className="ellipsis" style={{ fontSize: 14 }}>
-                          {f.name}
-                        </span>
-                      </span>
-                    </td>
-                    <td>
-                      <CategorySelect value={f.category} disabled={recat.isPending} onChange={(c) => recat.mutate({ id: f.id, category: c })} />
-                    </td>
-                    <td>
-                      <Num>{fmtBytes(f.size_bytes)}</Num>
-                    </td>
-                    {/* 以前这里渲染的是裸 id（`#12`）：既看不出是哪家公司，也点不动。
-                        现在显示公司 · 岗位并直接链到岗位详情。 */}
-                    <td className="ellipsis" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      {f.application_id ? (
-                        <Link
-                          to={`/apps/${f.application_id}`}
-                          title={`${f.company_name ?? `岗位 #${f.application_id}`}${f.position ? ` · ${f.position}` : ''}`}
-                        >
-                          {f.company_name ?? `岗位 #${f.application_id}`}
-                          {f.position ? ` · ${f.position}` : ''}
-                        </Link>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td>
-                      <Num color="var(--text-muted)">{fmtDate(f.created_at)}</Num>
-                    </td>
-                    <td>
-                      <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                        {f.status === 'ready' && (
-                          <>
-                            <Button variant="ghost" size="sm" onClick={() => setViewing(f)}>
-                              预览
-                            </Button>
-                            <LinkButton variant="ghost" size="sm" href={`/api/v1/files/${f.id}/download`} download>
-                              下载
-                            </LinkButton>
-                          </>
-                        )}
-                        <Button variant="ghost" size="sm" onClick={() => { setDelErr(''); setPendingDel(f) }}>
-                          删除
-                        </Button>
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                </tbody>
-              </table>
-          </div>
-        </Card>
+      {filesQuery.isPending && <PageSpinner label="正在加载文件…" />}
+      {filesQuery.isError && <ErrorBanner error={filesQuery.error} onRetry={() => void filesQuery.refetch()} />}
+      {!filesQuery.isPending && !filesQuery.isError && files.length === 0 && (
+        <EmptyState
+          title={selectedAppId ? '该申请下暂无附件' : '暂无附件'}
+          description="进入对应申请详情页的「附件」区上传文件后，可在这里统一预览和下载。"
+          action={<Link to="/applications">前往申请库</Link>}
+        />
+      )}
+      {!filesQuery.isPending && !filesQuery.isError && files.length > 0 && (
+        <ul className="entity-list entity-list-grid">
+          {files.map((f) => {
+            const company = appById.get(f.applicationId)?.company ?? '查看对应申请'
+            return (
+              <li key={f.id} className="entity-row">
+                <div className="entity-main">
+                  <div className="entity-title-line">
+                    <Link to={`/applications/${f.applicationId}`} className="entity-title-link">
+                      {company}
+                    </Link>
+                  </div>
+                  <div className="break-word" style={{ fontWeight: 600 }}>
+                    {f.filename}
+                  </div>
+                  <div className="entity-meta muted small">
+                    <span>{formatBytes(f.sizeBytes)}</span>
+                    <span>上传于 {formatDateTime(f.createdAt)}</span>
+                  </div>
+                  <div className="tiny muted break-word">{f.contentType}</div>
+                </div>
+                <div className="entity-actions">
+                  <Button size="sm" variant="secondary" onClick={() => setPreviewFile(f)}>
+                    预览
+                  </Button>
+                  <LinkButton size="sm" variant="secondary" href={downloadUrl(f.id)} download={f.filename}>
+                    下载
+                  </LinkButton>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    style={{ color: 'var(--danger)' }}
+                    onClick={() => {
+                      setDeleteError(null)
+                      setDeleteTarget(f)
+                    }}
+                  >
+                    删除
+                  </Button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
       )}
 
-      {viewing && <FileViewerModal file={viewing} onClose={() => setViewing(null)} />}
-      {pendingDel && (
-        <ConfirmDialog
-          title="删除这个文件？"
-          pending={del.isPending}
-          error={delErr}
-          onClose={() => setPendingDel(null)}
-          onConfirm={() => del.mutate(pendingDel.id)}
-        >
-          将永久删除「{pendingDel.name}」（{fmtBytes(pendingDel.size_bytes)}），文件原件同时从存储中移除，无法恢复。
-          若只是传错了版本，请直接上传新的。
-        </ConfirmDialog>
-      )}
-    </section>
+      <FilePreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="删除附件"
+        description={
+          deleteTarget
+            ? `确定删除附件「${deleteTarget.filename}」吗？此操作不可恢复，但不会改变申请大状态。`
+            : undefined
+        }
+        loading={deleting}
+        error={deleteError}
+        onClose={() => {
+          if (deleting) return
+          setDeleteTarget(null)
+          setDeleteError(null)
+        }}
+        onConfirm={() => void confirmDelete()}
+      />
+    </div>
   )
 }

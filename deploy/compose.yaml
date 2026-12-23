@@ -14,7 +14,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-offerlog}
       POSTGRES_DB: ${POSTGRES_DB:-offerlog}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata_v2:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-offerlog} -d ${POSTGRES_DB:-offerlog}"]
       interval: 5s
@@ -43,10 +43,13 @@ services:
       APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Dublin}
       CSRF_SECRET: ${CSRF_SECRET:-change-me-in-production}
       PUBLIC_BASE: ${PUBLIC_BASE:-http://localhost}
+      REGISTRATION_OPEN: ${REGISTRATION_OPEN:-false}
+      MAX_FILE_BYTES: ${MAX_FILE_BYTES:-20971520}
+      FILE_QUOTA_BYTES: ${FILE_QUOTA_BYTES:-2147483648}
       HTTP_ADDR: :8080
       DATA_DIR: /data
     volumes:
-      - objects:/data/objects
+      - objects_v2:/data/objects
     expose: ["8080"]
     # localhost-only port for acceptance/debugging (prod ingress stays HTTPS-only)
     ports:
@@ -70,10 +73,10 @@ services:
       S3_BUCKET: ${S3_BUCKET:-offerlog}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
-      CSRF_SECRET: ${CSRF_SECRET:-change-me-in-production}
       DATA_DIR: /data
+      WORKER_INTERVAL_SECONDS: ${WORKER_INTERVAL_SECONDS:-30}
     volumes:
-      - objects:/data/objects
+      - objects_v2:/data/objects
     restart: unless-stopped
 
   caddy:
@@ -126,9 +129,10 @@ services:
     expose: ["8333"]
     restart: unless-stopped
 
+# Fresh schema volumes for the rewritten backend; legacy pgdata/objects volumes are untouched.
 volumes:
-  pgdata:
-  objects:
+  pgdata_v2:
+  objects_v2:
   caddy_data:
   caddy_config:
   swf_master:

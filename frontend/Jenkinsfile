@@ -1,6 +1,9 @@
 // OfferLog frontend CI — modeled on eventpulse/frontend/Jenkinsfile.
-// Kubernetes cloud agent; the Jenkins kubernetes-plugin injects the jnlp sidecar.
-//   - node:   npm ci, tsc typecheck, Vitest unit tests, production build.
+// Runs on the persistent `docker-builder` node (Ubuntu, user jenkins, host
+// Docker): Node runs via `docker run`; compose, image build/push and gitops
+// run directly on the node.
+//   - node (`node:24-slim`): npm ci, tsc typecheck, Vitest unit tests,
+//             production build.
 //   - docker: E2E through the repo's own Docker harness
 //             (deploy/compose.test.yaml, profile "e2e") — a full application
 //             stack (postgres + api + worker) plus a Playwright
@@ -16,117 +19,28 @@
 //             (publish stages share the changeset gate — backend-only
 //             commits skip the web rebuild/bump).
 //
-// Cluster assumptions (same as eventpulse): cloud name `kubernetes` and a
-// Docker-enabled node exposing /var/run/docker.sock.
+// Node assumptions: label `docker-builder`, persistent user `jenkins` in the
+// docker group with git installed on the host. Toolchain images are launched
+// with the agent's uid/gid so `cleanWs()` can delete everything they write.
 pipeline {
-    agent {
-        kubernetes {
-            cloud 'kubernetes'
-            // Inherit the shared "ci-base" pod template: node selection (the ci-worker
-            // label) and topology spread constraints are maintained centrally there.
-            inheritFrom 'ci-base'
-            // merge() is essential: the plugin default override() would replace the
-            // parent spec wholesale, silently dropping the shared scheduling rules.
-            yamlMergeStrategy merge()
-            defaultContainer 'node'
-            yaml '''
-apiVersion: v1
-kind: Pod
-metadata:
-  labels:
-    jenkins/label: offerlog-frontend-build
-spec:
-  containers:
-    - name: node
-      image: node:24-slim
-      command:
-        - sleep
-      args:
-        - "9999999"
-      tty: true
-      workingDir: /home/jenkins/agent
-      resources:
-        requests:
-          cpu: "500m"
-          memory: 2Gi
-        limits:
-          cpu: "2000m"
-          memory: 4Gi
-    - name: docker
-      # docker:27-cli is Alpine and has /bin/sh; talks to the host-node daemon
-      # through the mounted socket (compose harness builds + runs containers).
-      image: docker:27-cli
-      command:
-        - sleep
-      args:
-        - "9999999"
-      tty: true
-      workingDir: /home/jenkins/agent
-      resources:
-        requests:
-          cpu: "100m"
-          memory: 128Mi
-        limits:
-          cpu: "500m"
-          memory: 256Mi
-      volumeMounts:
-        - mountPath: /var/run/docker.sock
-          name: docker-sock
-        - mountPath: /ci-lock
-          name: ci-lock
-    - name: gitops
-      # Same Git tooling and credentials as backend; no Docker socket needed.
-      image: alpine:3.22
-      command:
-        - sh
-        - -c
-      args:
-        - apk add --no-cache git ca-certificates && sleep 9999999
-      tty: true
-      workingDir: /home/jenkins/agent
-      resources:
-        requests:
-          cpu: 100m
-          memory: 128Mi
-        limits:
-          cpu: 500m
-          memory: 256Mi
-    # Keep the plugin's default image/connection args; bound the injected agent.
-    - name: jnlp
-      resources:
-        requests:
-          cpu: "100m"
-          memory: 256Mi
-        limits:
-          cpu: "500m"
-          memory: 512Mi
-  volumes:
-    - name: ci-lock
-      # Cross-JOB mutex for the compose stage. The Lockable Resources plugin is
-      # not installed on this controller, so the lock lives on the shared docker
-      # host itself — which is exactly the resource being contended.
-      hostPath:
-        path: /var/cache/jenkins/lock
-        type: DirectoryOrCreate
-    - name: docker-sock
-      hostPath:
-        path: /var/run/docker.sock
-'''
-        }
-    }
+    agent { label 'docker-builder' }
 
     options {
         skipDefaultCheckout()
         timeout(time: 30, unit: 'MINUTES')
         timestamps()
         skipStagesAfterUnstable()
-        // Keep the dockerized E2E stack and image publication ordered per job.
+        // Serialize builds of this job only; different jobs/PRs run in parallel
+        // (unique compose project names and random host ports avoid collisions).
         disableConcurrentBuilds()
     }
 
     environment {
         CI = 'true'
         COMPOSE = 'docker compose -f deploy/compose.test.yaml'
+        // Bind api to an ephemeral port on 127.0.0.1 so parallel stacks never
+        // collide on 8082; tests talk over the compose internal network.
+        API_PORT = '0'
         // Unique compose project per JOB *and* build — see the same block in
         // backend/Jenkinsfile: PR-N and its source branch are separate jobs
         // with separate build numbering, so $BUILD_NUMBER alone collides on
@@ -143,16 +57,13 @@ spec:
                     // reliably export GIT_COMMIT into env — main build #51 died
                     // in the image stage with an empty GIT_COMMIT. Take the
                     // revision from checkout's own return value instead, and if
-                    // that is empty too, ask git directly — in the jnlp container,
-                    // which always ships git. safe.directory is passed inline
-                    // because the workspace may be owned by another container's
-                    // uid, and git would otherwise refuse the repo.
+                    // that is empty too, ask git directly on the node (the
+                    // workspace is owned by the agent user, so no safe.directory
+                    // override is needed).
                     def scmVars = checkout scm
                     def commit = (scmVars?.GIT_COMMIT ?: '').trim()
                     if (!(commit ==~ /^[0-9a-f]{40}$/)) {
-                        container('jnlp') {
-                            commit = sh(script: "git -c safe.directory='*' rev-parse HEAD", returnStdout: true).trim()
-                        }
+                        commit = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
                     }
                     env.BUILD_COMMIT = commit
                     echo "Building commit ${env.BUILD_COMMIT}"
@@ -175,38 +86,48 @@ spec:
             stages {
                 stage('2. Install, Typecheck, Unit Tests') {
                     steps {
-                        container('node') {
-                            dir('frontend') {
-                                sh '''
-                                set -eu
-                                node --version
-                                npm --version
-                                npm ci
-                                # tsc --noEmit: strict type gate, no emit
-                                npx tsc --noEmit
-                                # Vitest jsdom unit tests (status dictionary,
-                                # formatting helpers) — no backend needed
-                                npm test
-                                '''
-                            }
+                        dir('frontend') {
+                            sh '''
+                            set -eu
+                            docker run --rm --init \\
+                                --user "$(id -u):$(id -g)" \\
+                                --cpus 2 --memory 4g \\
+                                -v "$WORKSPACE:$WORKSPACE" -w "$PWD" \\
+                                -e HOME=/tmp -e CI -e NO_COLOR=1 \\
+                                --entrypoint sh node:24-slim -euc '
+                                    node --version
+                                    npm --version
+                                    npm ci
+                                    # tsc --noEmit: strict type gate, no emit
+                                    npx tsc --noEmit
+                                    # Vitest jsdom unit tests (status dictionary,
+                                    # formatting helpers) — no backend needed
+                                    npm test
+                                '
+                            '''
                         }
                     }
                 }
 
                 stage('3. Build') {
                     steps {
-                        container('node') {
-                            dir('frontend') {
-                                sh '''
-                                # npm run build = tsc -b && vite build (SPA into dist/)
-                                npm run build
-                                '''
-                            }
+                        dir('frontend') {
+                            sh '''
+                            docker run --rm --init \\
+                                --user "$(id -u):$(id -g)" \\
+                                --cpus 2 --memory 4g \\
+                                -v "$WORKSPACE:$WORKSPACE" -w "$PWD" \\
+                                -e HOME=/tmp -e CI -e NO_COLOR=1 \\
+                                --entrypoint sh node:24-slim -euc '
+                                    # npm run build = tsc -b && vite build (SPA into dist/)
+                                    npm run build
+                                '
+                            '''
                         }
                     }
                     post {
-                        // An aborted build may lose the agent (pod gone) before
-                        // post runs; workspace steps then throw
+                        // An aborted build may lose the agent (node went offline)
+                        // before post runs; workspace steps then throw
                         // MissingContextVariableException instead of archiving.
                         // Guard so cleanup never replaces the build result.
                         always {
@@ -223,73 +144,61 @@ spec:
 
                 stage('4. E2E (Docker Harness)') {
                     steps {
-                        container('docker') {
-                            sh '''
-                            set -eu
-                            # Full application stack + Playwright runner (PR #3
-                            # harness): the test api opens registration
-                            # (REGISTRATION_OPEN=true) and the e2e script signs
-                            # up a one-off account; api serves the built SPA.
-                            # --build is mandatory: compose only builds when
-                            # the image is missing, so without it a rerun would
-                            # silently reuse the previous commit's image (no
-                            # register endpoint → e2e login timeout, PR #11
-                            # build #3). Cross-job collisions are handled by
-                            # $COMPOSE_PROJECT being job-unique.
-                            # Serialize the heavy stage ACROSS jobs, and reap what earlier crashes left.
-                            #
-                            # disableConcurrentBuilds() only serializes within ONE job, but the
-                            # multibranch pipeline runs PR-N and its source branch as separate jobs —
-                            # and backend and frontend are separate pipelines — so a single push fired
-                            # four full stacks (postgres + api + worker + playwright) plus four image
-                            # builds at once. Those containers run on the HOST docker daemon through
-                            # the mounted socket, so their memory is invisible to the k8s scheduler:
-                            # the 4-core / 7.6GB / no-swap node oversubscribed silently until the
-                            # kernel OOM-killed the (BestEffort) Jenkins controller, and the build
-                            # died as "This commit cannot be built".
-                            #
-                            # flock, not the Lockable Resources plugin — that plugin is not installed
-                            # here. Locking an FD (not `flock FILE CMD`) keeps the lock across both
-                            # commands below without nesting quotes, and the kernel releases it when
-                            # the shell exits, so an aborted build can never strand it. No -w: busybox
-                            # flock silently rejects it and skips the command outright; the pipeline's
-                            # own 30-minute timeout is the backstop for a wedged holder.
-                            exec 9>/ci-lock/compose.lock
-                            flock 9
-
-                            # Reap stacks orphaned by a killed agent. post{} teardown never runs when
-                            # the agent pod is OOM-killed, so a crashed build leaves its whole stack
-                            # behind forever (one postgres had been up 29 hours). Those leaks add the
-                            # memory pressure that triggers the NEXT OOM — the failure feeds itself,
-                            # and this sweep breaks the loop.
-                            #
-                            # Safe only INSIDE the lock: the unique per-build project name exists so
-                            # concurrent jobs do not tear down each other's stack, but while we hold
-                            # the lock no other offerlog compose stack can be running, so anything
-                            # else named offerlog-ci-* is by definition a leak. Selected by compose
-                            # project label, so unrelated stacks sharing this host (firmament /
-                            # joplin / nightdeal / ...) are never touched.
-                            docker ps -a --filter "label=com.docker.compose.project" \
-                                --format '{{.Label "com.docker.compose.project"}}' 2>/dev/null \
-                              | sort -u | grep "^offerlog-ci-" | grep -v "^${COMPOSE_PROJECT}$" \
-                              | while read -r stale; do
-                                    echo "reaping orphaned CI stack: $stale"
-                                    $COMPOSE -p "$stale" down -v --rmi local --remove-orphans || true
+                        sh '''
+                        set -eu
+                        # Full application stack + Playwright runner (PR #3
+                        # harness): the test api opens registration
+                        # (REGISTRATION_OPEN=true) and the e2e script signs
+                        # up a one-off account; api serves the built SPA.
+                        # --build is mandatory: compose only builds when
+                        # the image is missing, so without it a rerun would
+                        # silently reuse the previous commit's image (no
+                        # register endpoint → e2e login timeout, PR #11
+                        # build #3). Cross-job collisions are handled by
+                        # $COMPOSE_PROJECT being job-unique.
+                        # No cross-job lock: builds run in parallel because each gets a
+                        # unique $COMPOSE_PROJECT (containers, networks, volumes and built
+                        # images are all project-scoped) and API_PORT=0 gives each stack its
+                        # own ephemeral host port on 127.0.0.1. Reap only stacks left behind
+                        # by killed builds (post teardown never ran): only other offerlog-ci-*
+                        # projects whose NEWEST container is older than 45 minutes (pipeline
+                        # timeout is 30 min, so younger stacks may still be live). Skip any
+                        # project whose container timestamps cannot be read or parsed.
+                        cutoff=$(( $(date +%s) - 45 * 60 ))
+                        docker ps -a --filter "label=com.docker.compose.project" \\
+                            --format '{{.Label "com.docker.compose.project"}}' 2>/dev/null \\
+                          | sort -u | grep "^offerlog-ci-" | grep -vx "$COMPOSE_PROJECT" \\
+                          | while IFS= read -r stale; do
+                                newest=0
+                                skip=0
+                                for cid in $(docker ps -aq --filter "label=com.docker.compose.project=$stale" 2>/dev/null || true); do
+                                    created=$(docker inspect -f '{{.Created}}' "$cid" 2>/dev/null) || { skip=1; break; }
+                                    # GNU date -d '' returns midnight today, so reject empty explicitly.
+                                    [ -n "$created" ] || { skip=1; break; }
+                                    ts=$(date -d "$created" +%s 2>/dev/null) || { skip=1; break; }
+                                    case "$ts" in
+                                        ''|*[!0-9]*) skip=1; break ;;
+                                    esac
+                                    if [ "$ts" -gt "$newest" ]; then
+                                        newest=$ts
+                                    fi
                                 done
+                                if [ "$skip" -eq 0 ] && [ "$newest" -gt 0 ] && [ "$newest" -lt "$cutoff" ]; then
+                                    echo "reaping stale CI stack: $stale"
+                                    $COMPOSE -p "$stale" down -v --rmi local --remove-orphans || true
+                                fi
+                            done
 
-                            $COMPOSE -p $COMPOSE_PROJECT --profile e2e run --build --rm e2e
-                            '''
-                        }
+                        $COMPOSE -p $COMPOSE_PROJECT --profile e2e run --build --rm e2e
+                        '''
                     }
                     post {
                         always {
                             script {
                                 try {
-                                    container('docker') {
-                                        sh '''
-                                        $COMPOSE -p $COMPOSE_PROJECT --profile e2e down -v --rmi local --remove-orphans || true
-                                        '''
-                                    }
+                                    sh '''
+                                    $COMPOSE -p $COMPOSE_PROJECT --profile e2e down -v --rmi local --remove-orphans || true
+                                    '''
                                 } catch (err) {
                                     echo("compose teardown skipped: ${err}")
                                 }
@@ -315,33 +224,38 @@ spec:
                 }
             }
             steps {
-                container('docker') {
-                    script {
-                        // Shared with eventpulse / nightdeal: usernamePassword
-                        // `ghcr-token` (GitHub user + classic PAT with
-                        // write:packages). Tag = commit short SHA — immutable,
-                        // no `latest`.
-                        withCredentials([usernamePassword(credentialsId: 'ghcr-token', usernameVariable: 'GHCR_USER', passwordVariable: 'GHCR_PASS')]) {
-                            // Resolved in stage 1 (see there for why not env.GIT_COMMIT).
-                            def gitCommit = (env.BUILD_COMMIT ?: '').trim()
-                            if (!(gitCommit ==~ /^[0-9a-f]{7,40}$/)) {
-                                error("BUILD_COMMIT is missing or invalid (got: ${gitCommit})")
+                script {
+                    // Shared with eventpulse / nightdeal: usernamePassword
+                    // `ghcr-token` (GitHub user + classic PAT with
+                    // write:packages). Tag = commit short SHA — immutable,
+                    // no `latest`.
+                    withCredentials([usernamePassword(credentialsId: 'ghcr-token', usernameVariable: 'GHCR_USER', passwordVariable: 'GHCR_PASS')]) {
+                        // Resolved in stage 1 (see there for why not env.GIT_COMMIT).
+                        def gitCommit = (env.BUILD_COMMIT ?: '').trim()
+                        if (!(gitCommit ==~ /^[0-9a-f]{7,40}$/)) {
+                            error("BUILD_COMMIT is missing or invalid (got: ${gitCommit})")
+                        }
+                        env.FULL_IMAGE = "ghcr.io/${env.GHCR_USER.toLowerCase()}/offerlog-web:${gitCommit.take(7)}"
+                        echo "Pushing ${env.FULL_IMAGE}"
+                        // The node is persistent: keep the registry login out of ~/.docker and
+                        // outside the workspace (build context), and always delete it.
+                        withEnv(["DOCKER_CONFIG=${env.WORKSPACE_TMP}/docker-config"]) {
+                            try {
+                                sh 'mkdir -p "$DOCKER_CONFIG" && echo "$GHCR_PASS" | docker login ghcr.io -u "$GHCR_USER" --password-stdin'
+                                sh '''
+                                # The static frontend tier: nginx serving the SPA.
+                                # In the split k8s deployment the ingress routes /
+                                # to this tier's Service (offerlog-web) while /api
+                                # goes straight to the api Service — frontend
+                                # changes deploy without touching the api image.
+                                # (The compose single-entry deployment instead
+                                # serves the SPA from the api image.)
+                                docker build -f deploy/web.Dockerfile -t "$FULL_IMAGE" .
+                                docker push "$FULL_IMAGE"
+                                '''
+                            } finally {
+                                sh 'rm -rf "$DOCKER_CONFIG"'
                             }
-                            env.FULL_IMAGE = "ghcr.io/${env.GHCR_USER.toLowerCase()}/offerlog-web:${gitCommit.take(7)}"
-                            echo "Pushing ${env.FULL_IMAGE}"
-                            sh 'echo "$GHCR_PASS" | docker login ghcr.io -u "$GHCR_USER" --password-stdin'
-                            sh '''
-                            # The static frontend tier: nginx serving the SPA.
-                            # In the split k8s deployment the ingress routes /
-                            # to this tier's Service (offerlog-web) while /api
-                            # goes straight to the api Service — frontend
-                            # changes deploy without touching the api image.
-                            # (The compose single-entry deployment instead
-                            # serves the SPA from the api image.)
-                            docker build -f deploy/web.Dockerfile -t "$FULL_IMAGE" .
-                            docker push "$FULL_IMAGE"
-                            '''
-                            sh 'docker logout ghcr.io'
                         }
                     }
                 }
@@ -361,14 +275,12 @@ spec:
                 }
             }
             steps {
-                container('gitops') {
-                    withCredentials([usernamePassword(
-                        credentialsId: 'k3s-home-write',
-                        usernameVariable: 'GITOPS_USER',
-                        passwordVariable: 'GITOPS_TOKEN'
-                    )]) {
-                        sh 'sh scripts/update-k3s-home.sh frontend'
-                    }
+                withCredentials([usernamePassword(
+                    credentialsId: 'k3s-home-write',
+                    usernameVariable: 'GITOPS_USER',
+                    passwordVariable: 'GITOPS_TOKEN'
+                )]) {
+                    sh 'sh scripts/update-k3s-home.sh frontend'
                 }
             }
         }
@@ -378,17 +290,15 @@ spec:
         always {
             // Safety net: remove this build's compose project if a later stage
             // blew up before teardown ran. An aborted build can reach post with
-            // NO agent at all (kubernetes pod never provisioned or already
-            // gone) — every step here then throws MissingContextVariableException
-            // (hudson.FilePath missing). Guard each one so cleanup can never
-            // mask the real build result.
+            // NO agent at all (node offline or label `docker-builder` never
+            // allocated) — every step here then throws
+            // MissingContextVariableException (hudson.FilePath missing).
+            // Guard each one so cleanup can never mask the real build result.
             script {
                 try {
-                    container('docker') {
-                        sh '''
-                        $COMPOSE -p $COMPOSE_PROJECT --profile e2e down -v --rmi local --remove-orphans || true
-                        '''
-                    }
+                    sh '''
+                    $COMPOSE -p $COMPOSE_PROJECT --profile e2e down -v --rmi local --remove-orphans || true
+                    '''
                 } catch (err) {
                     echo("compose cleanup skipped: ${err}")
                 }

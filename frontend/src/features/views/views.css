@@ -1,0 +1,28 @@
+.vw-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.vw-layout > * {
+  min-width: 0;
+}
+
+.vw-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vw-select-btn {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .vw-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

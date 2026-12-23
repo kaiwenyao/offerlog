@@ -1,0 +1,64 @@
+.cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+
+.cal-weekday {
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 4px 0;
+  min-width: 0;
+}
+
+.cal-day {
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface-panel, transparent);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.cal-day:hover {
+  border-color: var(--accent);
+}
+
+.cal-day[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-100);
+}
+
+.cal-day-outside {
+  color: var(--text-muted);
+}
+
+.cal-count-pill {
+  display: inline-block;
+  min-width: 16px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+}
+
+.cal-reminder-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+  min-width: 0;
+}

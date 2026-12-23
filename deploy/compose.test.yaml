@@ -12,11 +12,10 @@
 # 设计：
 #   - postgres 用 tmpfs —— 数据即弃、跑得快；每次 run 都是干净状态。
 #   - integration：源码由 deploy/integration.Dockerfile COPY 进镜像（不 bind
-#     mount —— Jenkins 经宿主 socket 跑 compose 时挂不到工作区），TEST_DATABASE_URL
+#     mount —— 源码随镜像层固定，--build 保证测的是当前源码），TEST_DATABASE_URL
 #     指向 postgres 服务；模块在镜像层（build 期 go mod download），编译缓存放
 #     命名卷 go_build，二次运行只增量编译。
-#   - e2e：基于 mcr.microsoft.com/playwright 镜像（内含浏览器），只装
-#     scripts 的 npm 依赖；对 compose 内的 api 服务跑 smoke/e2e 脚本。
+#   - e2e：轻量 Node 22 容器直接对全新 /api 契约跑端到端验收（含真实 worker 通知）。
 #   - 不再有 bootstrap 建号：api 侧 REGISTRATION_OPEN=true，e2e/smoke
 #     自行注册一次性账号（唯一邮箱，重跑无需清库）。
 
@@ -45,6 +44,23 @@ services:
       start_interval: 1s
     restart: "no"
 
+  s3:
+    # Disposable S3-compatible object storage for DB/object-store integration tests.
+    image: chrislusf/seaweedfs:3.76
+    # 不要给 /data 挂 tmpfs：SeaweedFS 会给每个卷预分配整块 .dat（默认实测
+    # 3 × 1GiB），放在 tmpfs 就是直接吃 3GiB 内存，曾把 7.6GB 无 swap 的 CI
+    # 节点打到 OOM。数据落盘（匿名卷，down -v 清理），并把单卷上限压到 64MB。
+    command: server -dir=/data -master.dir=/data -master.volumeSizeLimitMB=64 -filer -s3 -s3.port=8333
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8333"]
+      # 间隔理由同 postgres：稳态 10s，启动期 1s 快速探测。
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+    restart: "no"
+
   api:
     build:
       context: ..
@@ -66,8 +82,17 @@ services:
     volumes:
       - objects_test:/data/objects
     ports:
-      # localhost-only: 方便本地用浏览器连进测试栈排查
-      - "127.0.0.1:8082:8080"
+      # localhost-only: 方便本地用浏览器连进测试栈排查；CI 设 API_PORT=0
+      # 由 Docker 分配随机空闲端口，避免并行构建互相抢 8082。
+      - "127.0.0.1:${API_PORT:-8082}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+      # 间隔理由同 postgres：稳态 10s，启动期 1s 快速探测。
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
     restart: "no"
 
   worker:
@@ -85,20 +110,24 @@ services:
       CSRF_SECRET: test-only-secret
       DATA_DIR: /data
       LOG_LEVEL: warn
+      WORKER_INTERVAL_SECONDS: "2"
     volumes:
       - objects_test:/data/objects
     restart: "no"
 
   integration:
     profiles: ["integration"]
-    # 源码在镜像构建期 COPY 进去（见 deploy/integration.Dockerfile）——Jenkins
-    # 的 k8s agent 经宿主节点 docker socket 跑 compose，bind mount 的 Pod
-    # 工作区路径在宿主机上不存在，会静默挂成空目录。
+    # 源码在镜像构建期 COPY 进去（见 deploy/integration.Dockerfile），配合
+    # run --build 保证容器里跑的始终是本次构建的源码，与挂载路径无关。
     build:
       context: ..
       dockerfile: deploy/integration.Dockerfile
     environment:
       TEST_DATABASE_URL: postgres://offerlog:offerlog@postgres:5432/offerlog?sslmode=disable
+      TEST_S3_ENDPOINT: http://s3:8333
+      TEST_S3_ACCESS_KEY: offerlog-test-key
+      TEST_S3_SECRET_KEY: offerlog-test-secret
+      AWS_EC2_METADATA_DISABLED: "true"
       CGO_ENABLED: "0"
     # 不给 /go/pkg/mod 挂卷：模块已在镜像层（RUN go mod download，下载失败则
     # 镜像构建失败，状态永远完整可信）。命名卷首挂到非空镜像路径时靠
@@ -108,8 +137,10 @@ services:
     volumes:
       - go_build:/root/.cache/go-build
     depends_on:
-      # api 启动时自带 migrate.Up（cmd/api main），端口起来即可注册/登录。
+      # 集成测试自行对全新 tmpfs PostgreSQL 执行嵌入式迁移。
       postgres:
+        condition: service_healthy
+      s3:
         condition: service_healthy
     restart: "no"
 
@@ -124,6 +155,8 @@ services:
       E2E_PASSWORD: ${E2E_PASSWORD:-testpass12345}
     depends_on:
       api:
+        condition: service_healthy
+      worker:
         condition: service_started
       postgres:
         condition: service_healthy

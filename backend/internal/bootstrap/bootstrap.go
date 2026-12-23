@@ -1,221 +1,310 @@
-// Package bootstrap wires dependencies explicitly and starts/stops the HTTP
-// API and the worker. No global mutable connections.
 package bootstrap
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
-
-	actrepo "offerlog/backend/internal/activities/repository"
-	acttransport "offerlog/backend/internal/activities/transport"
-	antrepo "offerlog/backend/internal/analytics"
-	anttransport "offerlog/backend/internal/analytics/transport"
-	apprepo "offerlog/backend/internal/applications/repository"
-	appservice "offerlog/backend/internal/applications/service"
-	apptransport "offerlog/backend/internal/applications/transport"
-	calrepo "offerlog/backend/internal/calendar"
-	caltransport "offerlog/backend/internal/calendar/transport"
-	filetransport "offerlog/backend/internal/files/transport"
-	homerepo "offerlog/backend/internal/home"
-	hometransport "offerlog/backend/internal/home/transport"
-	idrepo "offerlog/backend/internal/identity/repository"
-	idservice "offerlog/backend/internal/identity/service"
-	idtransport "offerlog/backend/internal/identity/transport"
-	notifrepo "offerlog/backend/internal/notifications"
-	notiftransport "offerlog/backend/internal/notifications/transport"
-	"offerlog/backend/internal/platform/config"
-	"offerlog/backend/internal/platform/database"
+	"offerlog/backend/db"
+	"offerlog/backend/internal/activities"
+	"offerlog/backend/internal/analytics"
+	"offerlog/backend/internal/applications"
+	"offerlog/backend/internal/calendar"
+	"offerlog/backend/internal/files"
+	"offerlog/backend/internal/home"
+	"offerlog/backend/internal/identity"
+	"offerlog/backend/internal/jdparse"
+	"offerlog/backend/internal/notifications"
 	"offerlog/backend/internal/platform/httpx"
-	"offerlog/backend/internal/platform/jobs"
-	"offerlog/backend/internal/platform/objectstore"
-	prefsrepo "offerlog/backend/internal/prefs"
-	prefstransport "offerlog/backend/internal/prefs/transport"
-	searchrepo "offerlog/backend/internal/search"
-	searchtransport "offerlog/backend/internal/search/transport"
-	snippetsrepo "offerlog/backend/internal/snippets"
-	snippetstransport "offerlog/backend/internal/snippets/transport"
-	trrepo "offerlog/backend/internal/transfers"
-	trtransport "offerlog/backend/internal/transfers/transport"
-	vrepo "offerlog/backend/internal/views/repository"
-	vservice "offerlog/backend/internal/views/service"
-	vtransport "offerlog/backend/internal/views/transport"
+	"offerlog/backend/internal/prefs"
+	"offerlog/backend/internal/reminders"
+	"offerlog/backend/internal/search"
+	"offerlog/backend/internal/snippets"
+	"offerlog/backend/internal/transfers"
+	"offerlog/backend/internal/views"
+	"offerlog/backend/internal/worker"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// App bundles the running services and their dependencies.
+type Config struct {
+	DatabaseURL         string
+	HTTPAddr            string
+	PublicBase          string
+	AppTimezone         string
+	CSRFSecret          string
+	RegistrationOpen    bool
+	SessionTTL          time.Duration
+	SecureCookies       bool
+	AllowedOrigins      []string
+	ObjectStoreProvider string
+	ObjectStoreLocalDir string
+	S3                  files.S3Config
+	MaxFileBytes        int64
+	FileQuotaBytes      int64
+	WorkerInterval      time.Duration
+	StaticDir           string
+}
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func boolEnv(key string, fallback bool) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	return strconv.ParseBool(raw)
+}
+
+func int64Env(key string, fallback int64) (int64, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	return strconv.ParseInt(raw, 10, 64)
+}
+
+func LoadConfig() (Config, error) {
+	publicBase := envOr("PUBLIC_BASE", "http://localhost:8080")
+	registrationOpen, err := boolEnv("REGISTRATION_OPEN", true)
+	if err != nil {
+		return Config{}, errors.New("REGISTRATION_OPEN must be true or false")
+	}
+	sessionHours, err := int64Env("SESSION_HOURS", 336)
+	if err != nil || sessionHours <= 0 || sessionHours > 8760 {
+		return Config{}, errors.New("SESSION_HOURS must be a positive integer up to 8760")
+	}
+	maxFileBytes, err := int64Env("MAX_FILE_BYTES", 20<<20)
+	if err != nil || maxFileBytes <= 0 {
+		return Config{}, errors.New("MAX_FILE_BYTES must be positive")
+	}
+	quotaBytes, err := int64Env("FILE_QUOTA_BYTES", 2<<30)
+	if err != nil || quotaBytes <= 0 {
+		return Config{}, errors.New("FILE_QUOTA_BYTES must be positive")
+	}
+	workerSeconds, err := int64Env("WORKER_INTERVAL_SECONDS", 30)
+	if err != nil || workerSeconds <= 0 {
+		return Config{}, errors.New("WORKER_INTERVAL_SECONDS must be positive")
+	}
+	dataDir := envOr("DATA_DIR", "./data")
+	localDir := envOr("OBJECTSTORE_LOCAL_DIR", filepath.Join(dataDir, "objects"))
+	provider := strings.ToLower(envOr("OBJECTSTORE_PROVIDER", "local"))
+	if provider != "local" && provider != "s3" {
+		return Config{}, errors.New("OBJECTSTORE_PROVIDER must be local or s3")
+	}
+	var origins []string
+	for _, o := range strings.Split(os.Getenv("DEV_ALLOWED_ORIGINS"), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			origins = append(origins, o)
+		}
+	}
+
+	cfg := Config{
+		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")), HTTPAddr: envOr("HTTP_ADDR", ":8080"),
+		PublicBase: publicBase, AppTimezone: envOr("APP_TIMEZONE", "UTC"), CSRFSecret: os.Getenv("CSRF_SECRET"),
+		RegistrationOpen: registrationOpen, SessionTTL: time.Duration(sessionHours) * time.Hour,
+		SecureCookies: strings.HasPrefix(strings.ToLower(publicBase), "https://"), AllowedOrigins: origins,
+		ObjectStoreProvider: provider, ObjectStoreLocalDir: localDir,
+		S3: files.S3Config{
+			Endpoint: os.Getenv("S3_ENDPOINT"), Region: envOr("S3_REGION", "us-east-1"),
+			Bucket: os.Getenv("S3_BUCKET"), AccessKey: os.Getenv("S3_ACCESS_KEY"), SecretKey: os.Getenv("S3_SECRET_KEY"),
+		},
+		MaxFileBytes: maxFileBytes, FileQuotaBytes: quotaBytes,
+		WorkerInterval: time.Duration(workerSeconds) * time.Second, StaticDir: os.Getenv("STATIC_DIR"),
+	}
+	if cfg.DatabaseURL == "" {
+		return Config{}, errors.New("DATABASE_URL is required")
+	}
+	if strings.TrimSpace(cfg.CSRFSecret) == "" {
+		return Config{}, errors.New("CSRF_SECRET is required")
+	}
+	if _, err := time.LoadLocation(cfg.AppTimezone); err != nil {
+		return Config{}, errors.New("APP_TIMEZONE must be a valid IANA timezone")
+	}
+	return cfg, nil
+}
+
 type App struct {
-	Cfg   config.Config
-	DB    *database.DB
-	Store objectstore.Store
-	Auth  *idservice.Store
-	Jobs  *jobs.Store
-
-	appsSvc  *appservice.Service
-	appsRepo *apprepo.Repo
-	actRepo  *actrepo.Repo
-	viewsSvc *vservice.Service
-
-	Prefs *prefsrepo.Repo
-	Nots  *notifrepo.Repo
-	Home  *homerepo.Repo
+	Router       *gin.Engine
+	Pool         *pgxpool.Pool
+	Store        files.ObjectStore
+	Applications *applications.Service
+	Worker       *worker.Worker
 }
 
-// New builds the dependency graph and applies migrations.
-func New(ctx context.Context, cfg config.Config) (*App, error) {
-	db, err := database.New(ctx, cfg.Database.URL)
+func (a *App) Close() {
+	if a.Pool != nil {
+		a.Pool.Close()
+	}
+}
+
+func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return nil, err
 	}
-	obj, err := objectstore.New(objectstore.Config{
-		Provider: cfg.ObjectStore.Provider, LocalDir: cfg.ObjectStore.LocalDir,
-		Endpoint: cfg.ObjectStore.Endpoint, Region: cfg.ObjectStore.Region,
-		Bucket: cfg.ObjectStore.Bucket, AccessKey: cfg.ObjectStore.AccessKey,
-		SecretKey: cfg.ObjectStore.SecretKey, UsePathStyle: cfg.ObjectStore.UsePathStyle,
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	err = pool.Ping(pingCtx)
+	cancel()
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+
+	var store files.ObjectStore
+	if cfg.ObjectStoreProvider == "s3" {
+		store, err = files.NewS3Store(ctx, cfg.S3)
+	} else {
+		store, err = files.NewLocalStore(cfg.ObjectStoreLocalDir)
+	}
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+
+	idSvc, err := identity.NewService(pool, identity.Config{
+		CSRFSecret: cfg.CSRFSecret, SessionTTL: cfg.SessionTTL,
+		SecureCookies: cfg.SecureCookies, RegistrationOpen: cfg.RegistrationOpen,
 	})
 	if err != nil {
-		db.Close()
+		pool.Close()
 		return nil, err
 	}
-	users := idrepo.NewSQLUsers(db)
-	auth := idservice.New(db, users, cfg.HTTP.SessionHours, cfg.App.CSRFSecret)
+	idHTTP, err := identity.NewHTTPHandler(idSvc, cfg.PublicBase, cfg.AllowedOrigins)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
 
-	appsRepo := apprepo.New(db)
-	// activities (interviews, OA rounds) share the applications transaction so a
-	// status change and the round it records commit together (方案 §6.3).
-	actRepo := actrepo.New(db)
-	appsSvc := appservice.New(db, appsRepo).WithActivities(actRepo)
-	viewsRepo := vrepo.New(db)
-	viewsSvc := vservice.New(db, viewsRepo).WithStageHistory(appsRepo)
-	jobStore := jobs.NewStore(db)
+	appSvc := applications.NewService(applications.NewRepository(pool))
+	fileSvc := files.NewService(pool, store, cfg.MaxFileBytes, cfg.FileQuotaBytes)
+	appSvc.SetObjectCleanup(func(ctx context.Context, keys []string) { fileSvc.CleanupKeys(ctx, keys) })
 
-	prefsRepo := prefsrepo.New(db)
-	notifRepo := notifrepo.New(db)
-	homeRepo := homerepo.New(db)
+	calendarSvc := calendar.NewService(pool)
+	reminderSvc := reminders.NewService(pool)
+	notifSvc := notifications.NewService(pool)
+	prefSvc := prefs.NewService(pool, cfg.AppTimezone)
+	snippetSvc := snippets.NewService(pool)
+	viewSvc := views.NewService(pool, appSvc)
+	wk := worker.New(pool, cfg.WorkerInterval, logger)
 
-	return &App{
-		Cfg: cfg, DB: db, Store: obj, Auth: auth, Jobs: jobStore,
-		appsSvc: appsSvc, appsRepo: appsRepo, actRepo: actRepo, viewsSvc: viewsSvc,
-		Prefs: prefsRepo, Nots: notifRepo, Home: homeRepo,
-	}, nil
-}
-
-// Handler builds the full gin engine with all routes mounted.
-func (a *App) Handler() http.Handler {
-	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.Use(gin.Recovery(), httpx.RequestID(), httpx.SecurityHeaders(), httpx.Auth(a.Auth))
-
-	api := r.Group("/api/v1", httpx.CSRFWithAllowedOrigins(a.Auth, a.Cfg.HTTP.DevAllowedOrigins))
-	// Auth endpoints live inside the api group (so CSRF sees them), but the
-	// CSRF middleware itself exempts exactly login/register/logout — endpoints
-	// that bootstrap or tear down the session and therefore have no CSRF token
-	// to anchor on. They are protected by SameSite=Lax cookies + the Origin
-	// check in the middleware. Authenticated profile writes (PATCH /auth/me)
-	// carry a live session and must NOT be exempt; the middleware allowlists
-	// precisely, so /auth/me requires the CSRF token like every other mutation.
-	authH := idtransport.New(a.Auth, idtransport.Config{
-		Secure:           a.Cfg.HTTP.PublicBase != "" && strings.HasPrefix(a.Cfg.HTTP.PublicBase, "https"),
-		RegistrationOpen: a.Cfg.App.RegistrationOpen,
-		DefaultTZ:        a.Cfg.App.TimeZone,
-	})
-	authRoutes := api.Group("/auth")
-	authH.Routes(authRoutes)
-
-	// applications
-	appH := apptransport.New(a.appsSvc).WithNotifications(a.Nots).WithParseURL()
-	appH.Routes(api.Group("/applications"))
-
-	// activities under /applications/:id
-	// The activity routes keep the application's substatus in step with the
-	// round's own progress (方案 §6.1).
-	actH := acttransport.New(a.actRepo).WithNotifications(a.Nots).WithApplicationSync(a.appsRepo)
-	actH.Routes(api.Group("/applications/:id"))
-	// standalone actions list for “今日待办” (all applications)
-	actH.ActionsRoot(api.Group("/actions"))
-
-	// files
-	fileH := filetransport.New(a.Store, a.DB, filetransport.Config{
-		MaxFileBytes: a.Cfg.ObjectStore.MaxFileBytes, QuotaBytes: a.Cfg.ObjectStore.QuotaBytes,
-	})
-	fileH.Routes(api.Group("/files"))
-
-	// views / properties / rich query
-	viewH := vtransport.New(a.viewsSvc)
-	viewH.Routes(api.Group("/views"))
-	viewH.PropertiesRoutes(api.Group("/properties"))
-
-	// analytics
-	antRepo := antrepo.New(a.DB)
-	antH := anttransport.New(antRepo, a.DB)
-	antH.Routes(api.Group("/analytics"))
-
-	// transfers
-	trRepo := trrepo.New(a.DB)
-	trH := trtransport.New(trRepo)
-	trH.Routes(api.Group("/imports"))
-	trH.ExportRoutes(api.Group("/exports"))
-
-	// calendar (cross-application agenda for the configured user week)
-	calH := caltransport.New(calrepo.New(a.DB))
-	calH.Routes(api.Group("/calendar"))
-
-	// preferences (account profile + reminder prefs)
-	prefsH := prefstransport.NewWithProfile(a.Prefs, a.Auth)
-	prefsH.Routes(api.Group("/preferences"))
-
-	// notifications (in-app reminder list)
-	notifH := notiftransport.New(a.Nots)
-	notifH.Routes(api.Group("/notifications"))
-
-	// home dashboard aggregates (server-side counts + upcoming)
-	homeH := hometransport.New(a.Home).WithPrefs(a.Prefs)
-	homeH.Routes(api.Group("/home"))
-
-	// cross-entity search (⌘K command palette)
-	srchH := searchtransport.New(searchrepo.New(a.DB))
-	srchH.Routes(api.Group("/search"))
-
-	// snippets (常用片段：实习经历描述、自我介绍等可复用文本)
-	snipH := snippetstransport.New(snippetsrepo.New(a.DB))
-	snipH.Routes(api.Group("/snippets"))
-
-	// meta: server-owned status / substatus whitelist for the client
-	appH.MetaRoutes(api.Group("/meta"))
-
-	// health (no auth)
-	r.GET("/health/live", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
-	r.GET("/health/ready", a.ready)
-
-	// SPA fallback handled by the static file server in cmd/api.
-	return r
-}
-
-func (a *App) ready(c *gin.Context) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
-	defer cancel()
-	if err := a.DB.Pool().Ping(ctx); err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable", "reason": "database"})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
-}
-
-// RunAPI starts the HTTP server and blocks until ctx is cancelled.
-func (a *App) RunAPI(ctx context.Context, addr string) error {
-	srv := &http.Server{Addr: addr, Handler: a.Handler()}
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- srv.ListenAndServe()
-	}()
-	select {
-	case err := <-errCh:
-		return err
-	case <-ctx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	r.Use(httpx.Recovery(), requestLogMiddleware(logger))
+	r.GET("/health/live", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
+	r.GET("/health/ready", func(c *gin.Context) {
+		pingCtx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutCtx)
+		if err := pool.Ping(pingCtx); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ready"})
+	})
+
+	api := r.Group("/api", idHTTP.OriginCheck())
+	idHTTP.RegisterPublic(api)
+	protected := api.Group("", idHTTP.RequireAuth())
+	idHTTP.RegisterProtected(protected)
+
+	appsHTTP := applications.NewHTTPHandler(appSvc)
+	filesHTTP := files.NewHTTPHandler(fileSvc)
+	appsHTTP.Register(protected)
+	filesHTTP.RegisterApplication(protected)
+	filesHTTP.Register(protected)
+	calendar.NewHTTPHandler(calendarSvc).Register(protected)
+	reminders.NewHTTPHandler(reminderSvc).Register(protected)
+	notifications.NewHTTPHandler(notifSvc).Register(protected)
+	activities.NewHTTPHandler(pool).Register(protected)
+	home.NewHTTPHandler(pool).Register(protected)
+	analytics.NewHTTPHandler(pool, cfg.AppTimezone).Register(protected)
+	prefs.NewHTTPHandler(prefSvc).Register(protected)
+	snippets.NewHTTPHandler(snippetSvc).Register(protected)
+	views.NewHTTPHandler(viewSvc).Register(protected)
+	search.NewHTTPHandler(pool).Register(protected)
+	transfers.NewHTTPHandler(pool, appSvc).Register(protected)
+	jdparse.NewHTTPHandler(nil).Register(protected)
+
+	r.NoRoute(spaHandler(cfg.StaticDir))
+	return &App{Router: r, Pool: pool, Store: store, Applications: appSvc, Worker: wk}, nil
+}
+
+func requestLogMiddleware(logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		if len(c.Errors) > 0 {
+			logger.Error("http request failed", "method", c.Request.Method, "path", c.Request.URL.Path, "status", c.Writer.Status(), "errors", c.Errors.String())
+		} else {
+			logger.Debug("http request", "method", c.Request.Method, "path", c.Request.URL.Path, "status", c.Writer.Status(), "duration_ms", time.Since(start).Milliseconds())
+		}
+	}
+}
+
+func spaHandler(configuredDir string) gin.HandlerFunc {
+	candidates := []string{}
+	if configuredDir != "" {
+		candidates = append(candidates, configuredDir)
+	}
+	candidates = append(candidates, "/srv", "./dist", "../frontend/dist", "frontend/dist")
+	var root, indexFile string
+	for _, dir := range candidates {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			continue
+		}
+		candidateIndex := filepath.Join(abs, "index.html")
+		if st, err := os.Stat(candidateIndex); err == nil && !st.IsDir() {
+			root, indexFile = abs, candidateIndex
+			break
+		}
+	}
+
+	return func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if strings.HasPrefix(p, "/api") || strings.HasPrefix(p, "/health/") {
+			c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"code": "not_found", "message": "route not found"}})
+			return
+		}
+		if indexFile == "" {
+			if p == "/" || p == "" {
+				c.JSON(http.StatusOK, gin.H{"service": "offerlog-api", "status": "ok"})
+				return
+			}
+			c.Status(http.StatusNotFound)
+			return
+		}
+		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+			c.Status(http.StatusMethodNotAllowed)
+			return
+		}
+		rel := strings.TrimPrefix(filepath.Clean("/"+p), string(filepath.Separator))
+		full := filepath.Join(root, rel)
+		relCheck, err := filepath.Rel(root, full)
+		if err == nil && relCheck != ".." && !strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+			if st, err := os.Stat(full); err == nil && !st.IsDir() {
+				http.ServeFile(c.Writer, c.Request, full)
+				return
+			}
+		}
+		http.ServeFile(c.Writer, c.Request, indexFile)
 	}
 }

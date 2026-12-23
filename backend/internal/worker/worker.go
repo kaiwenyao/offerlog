@@ -1,10 +1,3 @@
-// Package worker implements the background job processor with explicit
-// per-kind handlers. Unknown kinds FAIL rather than silently succeeding, and
-// every handler runs under a lease that the worker RENEWS while executing; a
-// crashed worker therefore has its lease expire and another replica re-claims
-// the job, and completion (Succeed/Fail) is fenced on the claimed lease so a
-// stale replica can never overwrite the new owner's result. Handlers still
-// must be idempotent for the crash window between lease expiry and reclaim.
 package worker
 
 import (
@@ -13,112 +6,126 @@ import (
 	"log/slog"
 	"time"
 
-	"offerlog/backend/internal/platform/jobs"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Handler executes one job kind. It must be idempotent: a lease expiry may
-// cause the same job to run twice after a crash.
-type Handler func(ctx context.Context, store Store, job *jobs.Job) error
-
-// Store is the jobs surface the registry needs — lease renewal and fenced
-// success/failure recording. *jobs.Store satisfies it; tests use a double.
-type Store interface {
-	RenewLease(ctx context.Context, id int64, leaseSeconds int, claimed *time.Time) error
-	Succeed(ctx context.Context, id int64, claimed *time.Time) error
-	Fail(ctx context.Context, id int64, attempts, maxAttempts int, msg string, backoff time.Duration, claimed *time.Time) error
+type Worker struct {
+	pool     *pgxpool.Pool
+	interval time.Duration
+	logger   *slog.Logger
 }
 
-// Registry maps job kinds to handlers.
-type Registry struct {
-	handlers map[string]Handler
-	timeout  time.Duration
-	backoff  time.Duration
-	// leaseSeconds / renewEvery control the DB lease: the worker claims with
-	// leaseSeconds and renews every renewEvery, so a handler that outlives the
-	// original lease keeps the job owned. Handler timeout must stay below the
-	// lease so a hung handler is reclaimed promptly after its lease expires.
-	leaseSeconds int
-	renewEvery   time.Duration
-}
-
-func NewRegistry() *Registry {
-	return &Registry{
-		handlers:     map[string]Handler{},
-		timeout:      5 * time.Minute,
-		backoff:      30 * time.Second,
-		leaseSeconds: 60,
-		renewEvery:   20 * time.Second,
+func New(pool *pgxpool.Pool, interval time.Duration, logger *slog.Logger) *Worker {
+	if interval <= 0 {
+		interval = 30 * time.Second
 	}
-}
-
-// Register binds a kind to its handler.
-func (r *Registry) Register(kind string, h Handler) { r.handlers[kind] = h }
-
-// WithLease overrides the DB lease parameters (used by tests / tuning).
-func (r *Registry) WithLease(leaseSeconds int, renewEvery time.Duration) *Registry {
-	r.leaseSeconds = leaseSeconds
-	r.renewEvery = renewEvery
-	return r
-}
-
-// Process runs a claimed job: renews the lease while the handler executes,
-// then marks success or failure fenced on the claimed lease. Unknown kinds
-// are recorded as terminal failures (never a false success).
-func (r *Registry) Process(ctx context.Context, store Store, job *jobs.Job) error {
-	claimed := job.LeaseUntil
-
-	h, ok := r.handlers[job.Kind]
-	if !ok {
-		// Unknown kind: record a terminal failure. The job remains visible to
-		// the operator via `api-admin jobs`; it is never silently succeeded.
-		msg := fmt.Sprintf("未知任务类型 %q", job.Kind)
-		slog.Error("job unknown kind", "id", job.ID, "kind", job.Kind)
-		return store.Fail(ctx, job.ID, job.Attempts, job.MaxAttempts, msg, 0, claimed)
+	if logger == nil {
+		logger = slog.Default()
 	}
+	return &Worker{pool: pool, interval: interval, logger: logger}
+}
 
-	runCtx, cancel := context.WithTimeout(ctx, r.timeout)
-	defer cancel()
-
-	// Lease renewal: keep the job owned while it runs. Renewal failures are
-	// logged and stop the loop — if we lost the lease, the handler result must
-	// not be written (fencing in Succeed/Fail enforces that anyway).
-	renewStop := make(chan struct{})
-	go func() {
-		t := time.NewTicker(r.renewEvery)
-		defer t.Stop()
-		for {
-			select {
-			case <-renewStop:
-				return
-			case <-t.C:
-				if err := store.RenewLease(ctx, job.ID, r.leaseSeconds, claimed); err != nil {
-					slog.Warn("lease renew failed", "id", job.ID, "kind", job.Kind, "error", err)
-					return
-				}
+func (w *Worker) Run(ctx context.Context) error {
+	if _, err := w.ProcessOnce(ctx); err != nil {
+		w.logger.Error("worker initial run failed", "error", err)
+	}
+	ticker := time.NewTicker(w.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if _, err := w.ProcessOnce(ctx); err != nil {
+				w.logger.Error("worker run failed", "error", err)
 			}
 		}
-	}()
-	defer close(renewStop)
-
-	start := time.Now()
-	jobErr := func() (err error) {
-		defer func() {
-			if r := recover(); r != nil {
-				err = fmt.Errorf("panic: %v", r)
-			}
-		}()
-		return h(runCtx, store, job)
-	}()
-
-	if jobErr != nil {
-		msg := jobErr.Error()
-		slog.Warn("job failed", "id", job.ID, "kind", job.Kind, "elapsed_ms", time.Since(start).Milliseconds(), "error", msg)
-		return store.Fail(ctx, job.ID, job.Attempts, job.MaxAttempts, msg, r.backoff, claimed)
 	}
-	if err := store.Succeed(ctx, job.ID, claimed); err != nil {
-		slog.Warn("job done but lease lost", "id", job.ID, "kind", job.Kind, "error", err)
-		return err
+}
+
+// maxTitleRunes mirrors the CHECK constraint on notifications.title.
+const maxTitleRunes = 300
+
+// notificationTitle keeps the title within the column limit. A company name may
+// itself be 300 characters, and one rejected insert would roll back the batch
+// and block reminders for every user.
+func notificationTitle(company string) string {
+	title := []rune("Upcoming interview: " + company)
+	if len(title) > maxTitleRunes {
+		title = append(title[:maxTitleRunes-1], '…')
 	}
-	slog.Info("job done", "id", job.ID, "kind", job.Kind, "elapsed_ms", time.Since(start).Milliseconds())
-	return nil
+	return string(title)
+}
+
+// ProcessOnce materializes due interview reminders into deduplicated user
+// notifications. Its row locks and unique dedupe_key make concurrent workers safe.
+func (w *Worker) ProcessOnce(ctx context.Context) (int, error) {
+	tx, err := w.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	now := time.Now().UTC()
+	rows, err := tx.Query(ctx, `SELECT r.id, r.user_id, r.application_id,
+			e.occurred_at - r.lead_seconds * interval '1 second' AS remind_at,
+			a.company, a.position, e.occurred_at
+		FROM reminders r
+		JOIN application_events e ON e.id = r.event_id
+		JOIN applications a ON a.id = r.application_id
+		WHERE r.enabled = TRUE AND r.sent_at IS NULL
+		  AND a.user_id = r.user_id
+		  AND (e.occurred_at - r.lead_seconds * interval '1 second') <= $1
+		ORDER BY e.occurred_at ASC, r.id ASC
+		LIMIT 200 FOR UPDATE OF r SKIP LOCKED`, now)
+	if err != nil {
+		return 0, err
+	}
+
+	type due struct {
+		reminderID, userID, appID uuid.UUID
+		remindAt, startsAt        time.Time
+		company, position         string
+	}
+	var batch []due
+	for rows.Next() {
+		var d due
+		if err := rows.Scan(&d.reminderID, &d.userID, &d.appID, &d.remindAt, &d.company, &d.position, &d.startsAt); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		batch = append(batch, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	created := 0
+	for _, d := range batch {
+		key := fmt.Sprintf("reminder:%s:%d", d.reminderID, d.remindAt.UTC().UnixNano())
+		title := notificationTitle(d.company)
+		body := d.position + " interview at " + d.startsAt.UTC().Format(time.RFC3339)
+		tag, err := tx.Exec(ctx, `INSERT INTO notifications
+			(id, user_id, application_id, reminder_id, kind, title, body, dedupe_key, created_at)
+			VALUES ($1,$2,$3,$4,'INTERVIEW_REMINDER',$5,$6,$7,$8)
+			ON CONFLICT (dedupe_key) DO NOTHING`,
+			uuid.New(), d.userID, d.appID, d.reminderID, title, body, key, now)
+		if err != nil {
+			return 0, err
+		}
+		created += int(tag.RowsAffected())
+		if _, err := tx.Exec(ctx, `UPDATE reminders SET sent_at=$2, updated_at=$2 WHERE id=$1`, d.reminderID, now); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE expires_at <= $1`, now); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return created, nil
 }
