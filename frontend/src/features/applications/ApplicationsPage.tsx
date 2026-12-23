@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
-import { Button, Checkbox, Dialog, Input, Select } from '../../ds'
+import { Button, Checkbox, Dialog, Input, Select, Tabs } from '../../ds'
 import { api, fetchAllPages } from '../../lib/api'
+import { readApplicationLayout, storeApplicationLayout, type ApplicationLayout } from '../../lib/applicationLayout'
 import { invalidateApplicationAggregates, qk } from '../../lib/keys'
 import { isStatus, STATUS_META, STATUS_ORDER } from '../../lib/status'
 import type { Application, SavedView, Status } from '../../lib/types'
@@ -43,6 +44,7 @@ export function ApplicationsPage() {
     if (newParam === '1') setCreateOpen(true)
   }, [newParam])
 
+  const [layout, setLayout] = useState<ApplicationLayout>(readApplicationLayout)
   const [editing, setEditing] = useState<Application | null>(null)
   const [csvOpen, setCsvOpen] = useState(false)
   const [deleting, setDeleting] = useState<Application | null>(null)
@@ -79,6 +81,12 @@ export function ApplicationsPage() {
       },
       { replace: true },
     )
+  }
+
+  const onLayoutChange = (v: string) => {
+    const next: ApplicationLayout = v === 'grid' ? 'grid' : 'list'
+    setLayout(next)
+    storeApplicationLayout(next)
   }
 
   const clearSearch = () => {
@@ -269,6 +277,16 @@ export function ApplicationsPage() {
           <p className="small" style={{ margin: 0 }} role="status" aria-live="polite">
             {trimmedQ ? `搜索「${trimmedQ}」共 ${items.length} 条结果` : `共 ${items.length} 条申请`}
           </p>
+          <Tabs
+            size="sm"
+            ariaLabel="申请列表布局"
+            items={[
+              { value: 'list', label: '列表' },
+              { value: 'grid', label: '卡片' },
+            ]}
+            value={layout}
+            onChange={onLayoutChange}
+          />
         </div>
         {isPending ? (
           <PageSpinner />
@@ -276,7 +294,8 @@ export function ApplicationsPage() {
           <ErrorBanner error={error} onRetry={() => { void refetch() }} />
         ) : (
           <ApplicationList
-            className="entity-list-grid"
+            compact={layout === 'list'}
+            className={layout === 'grid' ? 'entity-list-grid' : undefined}
             items={items}
             actions={(app) => (
               <>
