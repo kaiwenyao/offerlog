@@ -2,14 +2,14 @@ import type { CSSProperties, ReactNode } from 'react'
 
 export type Tone = 'neutral' | 'accent' | 'positive' | 'warning' | 'danger' | 'info'
 
-/* Industry tags: flat tonal fill, square, no border. */
-const TONES: Record<Tone, [string, string]> = {
-  neutral: ['var(--neutral-100)', 'var(--neutral-800)'],
-  accent: ['var(--accent-100)', 'var(--accent-800)'],
-  positive: ['var(--positive-soft)', 'var(--positive-strong)'],
-  warning: ['var(--warning-soft)', 'var(--warning-strong)'],
-  danger: ['var(--danger-soft)', 'var(--danger-strong)'],
-  info: ['var(--info-soft)', 'var(--info-strong)'],
+/* Heraldic tags: soft tonal fill with a tinted hairline border. */
+const TONES: Record<Tone, [string, string, string]> = {
+  neutral: ['var(--neutral-100)', 'var(--ink)', 'var(--line)'],
+  accent: ['#e4efec', 'var(--lake-deep)', '#9dbab5'],
+  info: ['var(--azure-soft)', 'var(--azure-strong)', '#9dbfe8'],
+  positive: ['var(--azure-soft)', 'var(--azure-strong)', '#9dbfe8'],
+  warning: ['var(--or-soft)', 'var(--warning-strong)', '#e0b84c'],
+  danger: ['var(--gules-soft)', 'var(--gules-strong)', '#e2a39d'],
 }
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
@@ -19,23 +19,30 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 }
 
 export function Badge({ tone = 'neutral', dot = false, style, children, ...rest }: BadgeProps) {
-  const [bg, fg] = TONES[tone] ?? TONES.neutral
+  const [bg, fg, border] = TONES[tone] ?? TONES.neutral
   const base: CSSProperties = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
-    height: 20,
-    padding: '0 10px',
-    borderRadius: 0,
+    height: 22,
+    padding: '0 8px',
+    borderRadius: 4,
+    border: '1px solid ' + border,
     background: bg,
     color: fg,
-    fontSize: 11,
-    letterSpacing: '.02em',
+    fontSize: 12,
+    fontWeight: 600,
+    letterSpacing: 0,
     lineHeight: 1,
   }
   return (
     <span style={{ ...base, ...style }} {...rest}>
-      {dot && <span aria-hidden style={{ width: 6, height: 6, background: 'currentColor', flex: '0 0 auto' }} />}
+      {dot && (
+        <span
+          aria-hidden
+          style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', flex: '0 0 auto' }}
+        />
+      )}
       {children}
     </span>
   )
@@ -53,12 +60,12 @@ export function Tag({ selected = false, onRemove, onClick, style, children, ...r
         display: 'inline-flex',
         alignItems: 'center',
         gap: 'var(--space-2)',
-        height: 26,
+        height: 28,
         padding: '0 11px',
-        borderRadius: 0,
-        background: selected ? 'var(--accent)' : 'transparent',
-        color: selected ? 'var(--text-on-accent)' : 'var(--text)',
-        border: '1px solid ' + (selected ? 'var(--accent)' : 'var(--border)'),
+        borderRadius: 4,
+        background: selected ? 'var(--or)' : 'var(--paper)',
+        color: 'var(--ink)',
+        border: '1.5px solid ' + (selected ? 'var(--ink)' : 'var(--line-strong)'),
         fontSize: 12,
         cursor: onClick ? 'pointer' : 'default',
         transition: 'var(--transition-control)',
@@ -105,7 +112,7 @@ export function Tag({ selected = false, onRemove, onClick, style, children, ...r
             fontSize: 13,
             lineHeight: 1,
             flex: '0 0 auto',
-            borderRadius: 2,
+            borderRadius: 4,
           }}
         >
           ×

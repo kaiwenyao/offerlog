@@ -237,13 +237,13 @@ export function SnippetsPage() {
                   fontSize: 14,
                   lineHeight: 1.6,
                   background: 'var(--surface-thin)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 6,
                   padding: 12,
                   margin: 0,
-                  maxHeight: 220,
-                  overflowY: 'auto',
                 }}
               >
-                {s.content}
+                {s.content.length > 220 ? s.content.slice(0, 220).trimEnd() + '…' : s.content}
               </pre>
               <div className="row" style={{ marginTop: 12 }}>
                 <Button size="sm" variant="secondary" onClick={() => void copySnippet(s)}>

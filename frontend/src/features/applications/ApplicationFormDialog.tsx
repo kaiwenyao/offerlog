@@ -141,7 +141,7 @@ export function ApplicationFormDialog({
           <section
             aria-label="JD 自动预填"
             className="stack-sm"
-            style={{ border: '1px solid var(--border)', background: 'var(--surface-thin)', padding: 12 }}
+            style={{ border: '1px solid var(--line)', borderRadius: 6, background: 'var(--surface-thin)', padding: 12 }}
           >
             <h3 className="panel-title" style={{ fontSize: 14 }}>
               JD 自动预填（只预填表单，不会自动创建申请）

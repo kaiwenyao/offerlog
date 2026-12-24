@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, LinkButton } from '../../ds'
 import { ApplicationAttachments } from '../../components/attachments'
-import { ConfirmDialog, ErrorBanner, PageHeader, PageSpinner, StatusBadge } from '../../components/ui'
+import { ConfirmDialog, ErrorBanner, PageHeader, PageSpinner } from '../../components/ui'
 import { ApiError, api } from '../../lib/api'
 import { formatDateTime } from '../../lib/datetime'
 import { invalidateApplicationAggregates, qk } from '../../lib/keys'
@@ -96,8 +96,7 @@ export function DetailPage() {
   return (
     <div className="page">
       <div className="row-between">
-        <Link to="/applications">← 返回申请库</Link>
-        <StatusBadge status={app.status} />
+        <Link to="/applications" style={{ fontWeight: 600 }}>← 返回申请库</Link>
       </div>
       <PageHeader
         title={app.company}
@@ -107,7 +106,7 @@ export function DetailPage() {
             <Button variant="secondary" onClick={() => setEditOpen(true)}>
               编辑资料
             </Button>
-            <Button variant="ghost" style={{ color: 'var(--danger)' }} onClick={() => setDeleteOpen(true)}>
+            <Button variant="ghost" style={{ color: 'var(--gules)' }} onClick={() => setDeleteOpen(true)}>
               删除申请
             </Button>
             {app.jobUrl ? (
@@ -119,7 +118,7 @@ export function DetailPage() {
         }
       />
 
-      <nav aria-label="详情分区跳转" className="row panel">
+      <nav aria-label="详情分区跳转" className="detail-jump-nav">
         <a href="#detail-status">大状态</a>
         <a href="#detail-events">小事件</a>
         <a href="#detail-attachments">附件</a>

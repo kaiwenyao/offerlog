@@ -1,7 +1,7 @@
 // Shared visual shell for every form control (Input / Textarea / Select /
 // Listbox). Kept in one place so a custom popover trigger is pixel-identical to
-// a native field: square well filled a step below the ground, hairline edge
-// that goes accent on focus.
+// a native field: white rounded well with an ink/lake-strong edge and azure
+// focus ring.
 import type { CSSProperties } from 'react'
 import type { ControlSize } from './Button'
 
@@ -14,18 +14,19 @@ export const CONTROL_HEIGHTS: Record<ControlSize, string> = {
 export function labelStyle(): CSSProperties {
   return {
     fontSize: 13,
-    fontWeight: 500,
-    color: '#33404d',
+    fontWeight: 600,
+    color: 'var(--muted)',
   }
 }
 
-/** Square well: filled a step below the ground, edge goes accent on focus. */
+/** Rounded well: white fill, ink edge on focus and a soft azure focus ring. */
 export function shellStyle(focus: boolean, invalid: boolean): CSSProperties {
-  const edge = invalid ? 'var(--danger)' : focus ? 'var(--accent)' : 'var(--border-input, var(--border))'
+  const edge = invalid ? 'var(--gules)' : focus ? 'var(--ink)' : 'var(--line-strong)'
   return {
     background: 'var(--surface-input)',
-    borderRadius: 0,
-    border: '1px solid ' + edge,
+    borderRadius: 6,
+    border: '1.5px solid ' + edge,
+    boxShadow: focus ? '0 0 0 3px rgba(42, 95, 174, 0.18)' : 'none',
     transition: 'var(--transition-control)',
   }
 }
@@ -36,5 +37,5 @@ export const FIELD_RESET: CSSProperties = {
   minWidth: 0,
   font: 'var(--type-body-sm)',
   color: 'var(--text)',
-  caretColor: 'var(--accent)',
+  caretColor: 'var(--lake)',
 }

@@ -17,37 +17,37 @@ export const STATUS_META: Record<Status, StatusMeta> = {
     value: 'APPLIED',
     label: '已投递',
     tone: 'accent',
-    color: '#416180',
+    color: '#48636a',
     description: '刚投递出去，尚未有新进展。新申请固定以此状态创建。',
   },
   IN_PROGRESS: {
     value: 'IN_PROGRESS',
     label: '有进展',
     tone: 'warning',
-    color: '#a8721c',
+    color: '#f2b632',
     description: '正在推进中（OA、面试邀请、面试等）。唯一可以新增小事件的大状态。',
   },
   REJECTED: {
     value: 'REJECTED',
     label: '已拒绝',
     tone: 'danger',
-    color: '#a44a44',
+    color: '#b5302a',
     description: '终态。可显式重开回到「有进展」；历史记录完整保留。',
   },
   OFFER: {
     value: 'OFFER',
     label: '收到 Offer',
     tone: 'positive',
-    color: '#2f7d5c',
+    color: '#2a5fae',
     description: '终态，表示已收到 Offer。可显式重开回到「有进展」。',
   },
 }
 
 export const STATUS_COLORS: Record<Status, string> = {
-  APPLIED: '#416180',
-  IN_PROGRESS: '#a8721c',
-  REJECTED: '#a44a44',
-  OFFER: '#2f7d5c',
+  APPLIED: '#48636a',
+  IN_PROGRESS: '#f2b632',
+  OFFER: '#2a5fae',
+  REJECTED: '#b5302a',
 }
 
 export const STATUS_LABELS: Record<Status, string> = {

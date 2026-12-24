@@ -304,7 +304,7 @@ export function Select({
             )
           })}
         </select>
-        <span aria-hidden style={{ position: 'absolute', right: 10, color: 'var(--text-muted)', fontSize: 10, pointerEvents: 'none' }}>
+        <span aria-hidden style={{ position: 'absolute', right: 10, color: 'var(--muted)', fontSize: 10, pointerEvents: 'none' }}>
           ▾
         </span>
       </span>
@@ -358,25 +358,28 @@ export function Switch({ label, ariaLabel, checked = false, onChange, disabled =
       <span
         aria-hidden="true"
         style={{
-          width: 38,
-          height: 22,
+          width: 52,
+          height: 30,
           flex: '0 0 auto',
-          borderRadius: 0,
+          boxSizing: 'border-box',
+          borderRadius: 15,
+          border: '2px solid var(--ink)',
+          background: checked ? 'var(--or)' : 'transparent',
           display: 'flex',
           alignItems: 'center',
           justifyContent: checked ? 'flex-end' : 'flex-start',
-          background: checked ? 'var(--accent-100)' : 'var(--surface-thin)',
-          border: '1px solid ' + (checked ? 'var(--accent)' : 'var(--border)'),
+          padding: '0 3px',
           transition: 'var(--transition-control)',
         }}
       >
         <span
           style={{
             display: 'block',
-            width: 14,
-            height: 14,
-            margin: '0 3px',
-            background: checked ? 'var(--accent)' : 'var(--neutral-500)',
+            width: 18,
+            height: 18,
+            borderRadius: '50%',
+            background: 'var(--ink)',
+            flexShrink: 0,
           }}
         />
       </span>
@@ -415,7 +418,7 @@ export function Checkbox({ label, checked = false, onChange, disabled = false, '
         disabled={disabled}
         aria-label={ariaLabel}
         onChange={(e) => onChange?.(e.target.checked)}
-        style={{ width: 16, height: 16, accentColor: 'var(--accent)', margin: 0, flex: '0 0 auto' }}
+        style={{ width: 18, height: 18, accentColor: 'var(--lake)', margin: 0, flex: '0 0 auto' }}
       />
       {label && <span>{label}</span>}
     </label>

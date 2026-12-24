@@ -86,10 +86,10 @@ function measure(trigger: HTMLElement): PanelRect {
 }
 
 /**
- * Blueprint listbox: a square popover that replaces the OS-drawn `<select>`
- * menu, so a dropdown looks like the rest of the drawing instead of a rounded
- * system-blue sheet. Options can carry a color pip, an icon and a hint, and can
- * be disabled with a stated reason.
+ * Heraldic-ledger listbox: an ink-outlined rounded popover that replaces the
+ * OS-drawn `<select>` menu, so a dropdown matches the rest of the NightDeal
+ * chrome instead of a system-blue sheet. Options can carry a color pip, an
+ * icon and a hint, and can be disabled with a stated reason.
  *
  * Follows the APG select-only combobox pattern: DOM focus never leaves the
  * trigger, so the trigger is the `role="combobox"` element and carries
@@ -280,9 +280,9 @@ export function Listbox({
                   maxHeight: rect.maxHeight,
                   overflowY: 'auto',
                   padding: 'var(--space-2) 0',
-                  background: 'var(--bg)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 0,
+                  background: 'var(--paper)',
+                  border: '1.5px solid var(--ink)',
+                  borderRadius: 6,
                   boxShadow: 'var(--shadow-pop)',
                 }}
               >
@@ -319,12 +319,13 @@ export function Listbox({
                               alignItems: 'center',
                               gap: 'var(--space-2)',
                               padding: '7px 10px',
+                              borderRadius: 4,
                               font: 'var(--type-body-sm)',
-                              color: 'var(--text)',
+                              color: 'var(--ink)',
                               cursor: opt.disabled ? 'default' : 'pointer',
                               opacity: opt.disabled ? 0.45 : 1,
-                              background: isActive ? 'var(--accent-soft)' : 'transparent',
-                              borderLeft: '2px solid ' + (opt.value === value ? 'var(--accent)' : 'transparent'),
+                              background: isActive ? 'var(--or-soft)' : 'transparent',
+                              borderLeft: '2px solid ' + (opt.value === value ? 'var(--lake)' : 'transparent'),
                             }}
                           >
                             <OptionFace opt={opt} />
