@@ -5,9 +5,10 @@ import { Badge, Button } from '../../ds'
 import { api, fetchAllPages } from '../../lib/api'
 import { formatDateTime } from '../../lib/datetime'
 import { qk } from '../../lib/keys'
-import { STATUS_COLORS, STATUS_LABELS, STATUS_META, STATUS_ORDER } from '../../lib/status'
-import type { ActivityItem, HomeData } from '../../lib/types'
+import { STATUS_LABELS, STATUS_META, STATUS_ORDER } from '../../lib/status'
+import type { ActivityItem, HomeData, Status } from '../../lib/types'
 import { ApplicationList } from '../../components/ApplicationList'
+import { Crest } from '../../components/Crest'
 import {
   EmptyState,
   ErrorBanner,
@@ -15,8 +16,14 @@ import {
   NoticeBanner,
   PageHeader,
   PageSpinner,
-  StatusBadge,
 } from '../../components/ui'
+
+const STATUS_SHORT_NOTES: Record<Status, string> = {
+  APPLIED: '刚投递，等待首次进展',
+  IN_PROGRESS: 'OA 与面试推进中',
+  REJECTED: '终态 · 可显式重开',
+  OFFER: '已收到 Offer',
+}
 
 export function HomePage() {
   const navigate = useNavigate()
@@ -54,24 +61,24 @@ export function HomePage() {
 
       {data && (
         <>
-          <div className="grid-4">
-            {STATUS_ORDER.map((s) => (
-              <Link
-                key={s}
-                to={`/applications?status=${s}`}
-                className="panel stack-sm"
-                style={{ textDecoration: 'none', color: 'inherit', borderLeft: `4px solid ${STATUS_COLORS[s]}` }}
-              >
-                <div className="row-between">
-                  <StatusBadge status={s} />
-                  <span className="stat-value">{data.statusCounts?.[s] ?? 0}</span>
-                </div>
-                <p className="small muted" style={{ margin: 0 }}>
-                  {STATUS_META[s].description}
-                </p>
-              </Link>
-            ))}
-          </div>
+          <section className="lake-banner home-status-banner" aria-label="大状态概览">
+            <div className="home-status-grid">
+              {STATUS_ORDER.map((s) => (
+                <Link
+                  key={s}
+                  to={`/applications?status=${s}`}
+                  className="home-status-card"
+                  title={STATUS_META[s].description}
+                >
+                  <Crest variant={s} size={64}>
+                    {data.statusCounts?.[s] ?? 0}
+                  </Crest>
+                  <span className="home-status-label">{STATUS_LABELS[s]}</span>
+                  <span className="home-status-note">{STATUS_SHORT_NOTES[s]}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
 
           {data.unreadNotifications > 0 ? (
             <NoticeBanner tone="info">

@@ -129,8 +129,9 @@ export function ViewsPage() {
                         width: '100%',
                         textAlign: 'left',
                         padding: 10,
-                        border: '1px solid ' + (isSelected ? 'var(--accent)' : 'transparent'),
-                        background: isSelected ? 'var(--accent-100)' : 'transparent',
+                        border: '1.5px solid ' + (isSelected ? 'var(--ink)' : 'transparent'),
+                        borderRadius: 6,
+                        background: isSelected ? 'var(--or-soft)' : 'transparent',
                         cursor: 'pointer',
                         color: 'var(--text)',
                       }}

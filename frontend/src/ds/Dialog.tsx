@@ -67,9 +67,10 @@ export function Dialog({
         width: `min(calc(100vw - 24px), ${width}px)`,
         maxWidth: 'calc(100vw - 24px)',
         padding: 0,
-        border: '1px solid var(--border-strong, var(--border))',
-        background: 'var(--surface-panel, var(--bg))',
-        color: 'var(--text)',
+        border: '2px solid var(--ink)',
+        borderRadius: 6,
+        background: 'var(--paper)',
+        color: 'var(--ink)',
         boxShadow: 'var(--shadow-pop)',
         overscrollBehavior: 'contain',
         margin: 'auto',
@@ -87,42 +88,80 @@ export function Dialog({
         if (outside) closeRef.current()
       }}
     >
-      <div style={{ position: 'relative', maxHeight: 'min(90dvh, 900px)', overflowY: 'auto', padding: 'var(--space-5)' }}>
-        <button
-          type="button"
-          aria-label="关闭弹窗"
-          data-dialog-close=""
-          title="关闭（Esc）"
-          onClick={() => closeRef.current()}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          maxHeight: 'min(86dvh, 860px)',
+          overflow: 'hidden',
+          borderRadius: 5,
+        }}
+      >
+        <div
           style={{
-            position: 'absolute',
-            top: 12,
-            right: 12,
-            width: 30,
-            height: 30,
-            display: 'grid',
-            placeItems: 'center',
-            border: '1px solid var(--border)',
-            background: 'var(--surface-thin)',
-            color: 'var(--text)',
-            cursor: 'pointer',
-            fontSize: 15,
-            lineHeight: 1,
+            position: 'relative',
+            flex: '0 0 auto',
+            padding: footer ? 'var(--space-5) var(--space-5) var(--space-3)' : 'var(--space-5) var(--space-5) var(--space-2)',
+            background: 'var(--paper)',
           }}
         >
-          ✕
-        </button>
-        {title && (
-          <h2 id={titleId} style={{ font: 'var(--type-h4)', margin: '0 40px var(--space-2) 0' }}>
-            {title}
-          </h2>
-        )}
-        {description && (
-          <p id={descId} style={{ font: 'var(--type-body-sm)', color: 'var(--text-muted)', margin: '0 40px var(--space-4) 0' }}>
-            {description}
-          </p>
-        )}
-        {children}
+          <button
+            type="button"
+            aria-label="关闭弹窗"
+            data-dialog-close=""
+            title="关闭（Esc）"
+            onClick={() => closeRef.current()}
+            style={{
+              position: 'absolute',
+              top: 14,
+              right: 14,
+              width: 32,
+              height: 32,
+              display: 'grid',
+              placeItems: 'center',
+              border: '1.5px solid var(--ink)',
+              borderRadius: 6,
+              background: 'var(--paper)',
+              color: 'var(--ink)',
+              cursor: 'pointer',
+              fontSize: 15,
+              lineHeight: 1,
+            }}
+          >
+            ✕
+          </button>
+          {title && (
+            <h2
+              id={titleId}
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontWeight: 900,
+                fontSize: 22,
+                lineHeight: 1.3,
+                margin: description ? '0 40px var(--space-2) 0' : '0 40px 0 0',
+                color: 'var(--ink)',
+              }}
+            >
+              {title}
+            </h2>
+          )}
+          {description && (
+            <p id={descId} style={{ font: 'var(--type-body-sm)', color: 'var(--text-muted)', margin: '0 40px 0 0' }}>
+              {description}
+            </p>
+          )}
+        </div>
+        <div
+          style={{
+            flex: '1 1 auto',
+            minHeight: 0,
+            overflowY: 'auto',
+            padding: footer ? '0 var(--space-5) var(--space-2)' : '0 var(--space-5) var(--space-5)',
+            background: 'var(--paper)',
+          }}
+        >
+          {children}
+        </div>
         {footer && (
           <div
             style={{
@@ -130,7 +169,10 @@ export function Dialog({
               flexWrap: 'wrap',
               justifyContent: 'flex-end',
               gap: 'var(--space-2)',
-              marginTop: 'var(--space-5)',
+              flex: '0 0 auto',
+              padding: 'var(--space-3) var(--space-5)',
+              borderTop: '1px solid var(--line)',
+              background: 'var(--paper)',
             }}
           >
             {footer}

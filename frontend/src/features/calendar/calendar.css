@@ -8,19 +8,20 @@
 .cal-weekday {
   text-align: center;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--muted);
   padding: 4px 0;
   min-width: 0;
 }
 
 .cal-day {
   min-width: 0;
-  min-height: 48px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 0;
-  background: var(--surface-panel, transparent);
-  color: var(--text);
+  min-height: 56px;
+  padding: 6px 4px;
+  font-weight: 600;
+  border: 1.5px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -31,28 +32,45 @@
 }
 
 .cal-day:hover {
-  border-color: var(--accent);
+  border-color: var(--ink);
 }
 
 .cal-day[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent-100);
+  border-color: var(--ink);
+  background: var(--or);
+  color: var(--ink);
 }
 
-.cal-day-outside {
-  color: var(--text-muted);
+.cal-day[aria-pressed='true'] > span {
+  color: var(--ink);
+}
+
+.cal-day.cal-day-outside {
+  color: var(--muted);
+  background: rgba(245, 248, 247, 0.45);
+}
+
+.cal-day.cal-day-outside[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--or);
+  color: var(--ink);
 }
 
 .cal-count-pill {
   display: inline-block;
   min-width: 16px;
   padding: 2px 4px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--text-on-accent);
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--paper);
   font-size: 11px;
   line-height: 1;
   text-align: center;
+}
+
+.cal-day[aria-pressed='true'] .cal-count-pill {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .cal-reminder-meta {

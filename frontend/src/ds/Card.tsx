@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 export type CardVariant = 'glass' | 'strong' | 'outline'
 
@@ -8,14 +8,13 @@ interface Skin {
 }
 
 const VARIANTS: Record<CardVariant, Skin> = {
-  /* The blueprint frame: transparent body, one hairline edge. */
-  glass: { background: 'transparent', borderColor: 'var(--border)' },
-  strong: { background: 'var(--bg)', borderColor: 'var(--border)' },
+  glass: { background: 'var(--paper)', borderColor: 'var(--ink)' },
+  strong: { background: 'var(--paper)', borderColor: 'var(--ink)' },
   /* Filled inset block, used for sub-panels sitting inside a frame. */
-  outline: { background: 'var(--neutral-100)', borderColor: 'var(--border-alt)' },
+  outline: { background: 'var(--surface-thin)', borderColor: 'var(--border)' },
 }
 
-/** Registration marks drawn just outside a framed box's corners. */
+/** Optional corner registration marks retained for legacy callers. */
 export function BlueprintCorners() {
   return (
     <>
@@ -32,14 +31,14 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   radius?: string | number
   variant?: CardVariant
   interactive?: boolean
-  /** Draw the corner registration marks. Off for filled/inset blocks. */
+  /** Draw corner registration marks (off by default in the NightDeal style). */
   marks?: boolean
   children?: ReactNode
 }
 
 export function Card({
   padding = 'var(--space-4)',
-  radius = 0,
+  radius = 6,
   variant = 'glass',
   interactive = false,
   marks,
@@ -50,20 +49,20 @@ export function Card({
 }: CardProps) {
   const [hover, setHover] = useState(false)
   const v = VARIANTS[variant]
-  const showMarks = marks ?? variant !== 'outline'
+  const showMarks = marks ?? false
   return (
     <div
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      className={(showMarks ? 'blueprint' : '') + (className ? ' ' + className : '')}
+      className={className}
       style={{
         position: showMarks ? 'relative' : undefined,
         borderRadius: radius,
         padding,
         borderStyle: 'solid',
-        borderWidth: 1,
-        borderColor: interactive && hover ? 'var(--accent)' : v.borderColor,
-        background: interactive && hover ? 'var(--accent-100)' : v.background,
+        borderWidth: variant === 'outline' ? 1 : 1.5,
+        borderColor: interactive && hover ? 'var(--lake)' : v.borderColor,
+        background: interactive && hover ? 'var(--surface-hover)' : v.background,
         transition: 'var(--transition-control)',
         cursor: interactive ? 'pointer' : undefined,
         ...style,
@@ -76,14 +75,14 @@ export function Card({
   )
 }
 
-/** Section heading used on every panel — condensed face, like the mock's h5. */
+/** Section heading used on every panel — bold serif display face. */
 export function PanelTitle({ children, style, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       style={{
         fontFamily: 'var(--font-display)',
-        fontWeight: 'var(--weight-semibold)' as unknown as number,
-        fontSize: 16,
+        fontWeight: 700,
+        fontSize: 18,
         lineHeight: 1.2,
         ...style,
       }}
@@ -101,9 +100,9 @@ export function Eyebrow({ children, style, ...rest }: React.HTMLAttributes<HTMLD
       style={{
         fontSize: 10,
         fontWeight: 400,
-        letterSpacing: 'var(--tracking-micro)',
+        letterSpacing: '0.04em',
         textTransform: 'uppercase',
-        color: 'var(--accent-700)',
+        color: 'var(--muted)',
         ...style,
       }}
       {...rest}

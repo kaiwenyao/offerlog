@@ -1,17 +1,19 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'on-dark'
 export type ControlSize = 'sm' | 'md' | 'lg'
 
-/** Industry controls: square, hairline-bordered, condensed label, no shadow. */
+/** NightDeal heraldic controls: ink-outlined rounded buttons, gold primary with ink label. */
 const BASE: CSSProperties = {
-  font: 'var(--type-ui)',
+  fontFamily: 'var(--font-ui)',
+  fontWeight: 600,
+  letterSpacing: '0.01em',
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
   gap: 6,
-  border: '1px solid var(--border)',
-  borderRadius: 0,
+  border: '1.5px solid var(--ink)',
+  borderRadius: 6,
   cursor: 'pointer',
   transition: 'var(--transition-control)',
   whiteSpace: 'nowrap',
@@ -19,45 +21,47 @@ const BASE: CSSProperties = {
 }
 
 const SIZES: Record<ControlSize, CSSProperties> = {
-  sm: { height: 'var(--control-h-sm)', padding: '0 var(--space-3)', fontSize: 12 },
+  sm: { height: 'var(--control-h-sm)', padding: '0 10px', fontSize: 12 },
   md: { height: 'var(--control-h-md)', padding: '0 var(--space-4)', fontSize: 14 },
-  lg: { height: 'var(--control-h-lg)', padding: '0 var(--space-5)', fontSize: 15 },
+  lg: { height: 'var(--control-h-lg)', padding: '0 var(--space-5)', fontSize: 16 },
 }
 
 /** Fill/edge pairs for each variant, resolved against hover + press state. */
-function skin(variant: ButtonVariant, hover: boolean, press: boolean): CSSProperties {
+function skin(variant: ButtonVariant, hover: boolean, press: boolean, size: ControlSize): CSSProperties {
   switch (variant) {
     case 'primary':
       return {
-        background: press ? 'var(--accent-700)' : hover ? 'var(--accent-600)' : 'var(--accent)',
-        borderColor: press ? 'var(--accent-700)' : hover ? 'var(--accent-600)' : 'var(--accent)',
-        color: 'var(--text-on-accent)',
+        background: press ? 'var(--or-press)' : hover ? 'var(--or-hover)' : 'var(--or)',
+        borderColor: 'var(--ink)',
+        color: 'var(--ink)',
+        fontFamily: size === 'sm' ? 'var(--font-ui)' : 'var(--font-display)',
+        fontWeight: size === 'sm' ? 700 : 900,
       }
     case 'secondary':
       return {
-        background: press
-          ? 'color-mix(in srgb, var(--text) 14%, transparent)'
-          : hover
-            ? 'color-mix(in srgb, var(--text) 7%, transparent)'
-            : 'transparent',
-        borderColor: 'var(--border)',
-        color: 'var(--text)',
+        background: press ? '#e3ecea' : hover ? '#edf4f2' : 'var(--paper)',
+        borderColor: 'var(--ink)',
+        color: 'var(--ink)',
       }
     case 'ghost':
       return {
-        background: press
-          ? 'color-mix(in srgb, var(--accent) 18%, transparent)'
-          : hover
-            ? 'color-mix(in srgb, var(--accent) 10%, transparent)'
-            : 'transparent',
+        background: press ? 'rgba(26,71,80,0.14)' : hover ? 'rgba(26,71,80,0.08)' : 'transparent',
         borderColor: 'transparent',
-        color: 'var(--accent-700)',
+        color: 'var(--lake)',
       }
     case 'danger':
       return {
-        background: hover ? 'var(--danger-hover)' : 'var(--danger)',
-        borderColor: hover ? 'var(--danger-hover)' : 'var(--danger)',
-        color: 'var(--text-on-accent)',
+        background: hover ? 'var(--gules-hover)' : 'var(--gules)',
+        borderColor: 'var(--ink)',
+        color: '#ffffff',
+        fontFamily: size === 'sm' ? 'var(--font-ui)' : 'var(--font-display)',
+        fontWeight: size === 'sm' ? 700 : 900,
+      }
+    case 'on-dark':
+      return {
+        background: press ? 'rgba(245,248,247,0.2)' : hover ? 'rgba(245,248,247,0.12)' : 'transparent',
+        borderColor: 'var(--on-lake-border)',
+        color: 'var(--paper)',
       }
   }
 }
@@ -101,10 +105,11 @@ export function Button({
       style={{
         ...BASE,
         ...SIZES[size],
-        ...skin(variant, hover, press),
+        ...skin(variant, hover, press, size),
+        translate: press && !disabled ? '0 2px' : undefined,
         width: fullWidth ? '100%' : undefined,
-        opacity: disabled ? 0.45 : 1,
-        pointerEvents: disabled ? 'none' : undefined,
+        opacity: disabled ? 0.5 : 1,
+        cursor: disabled ? 'default' : 'pointer',
         ...style,
       }}
       {...rest}
@@ -144,7 +149,7 @@ export function LinkButton({
       style={{
         ...BASE,
         ...SIZES[size],
-        ...skin(variant, hover, false),
+        ...skin(variant, hover, false, size),
         width: fullWidth ? '100%' : undefined,
         ...style,
       }}
@@ -157,7 +162,7 @@ export function LinkButton({
   )
 }
 
-const ICON_DIM: Record<ControlSize, number> = { sm: 28, md: 34, lg: 40 }
+const ICON_DIM: Record<ControlSize, number> = { sm: 32, md: 38, lg: 46 }
 
 export interface IconButtonProps extends Omit<ButtonProps, 'iconLeft' | 'iconRight'> {
   label: string

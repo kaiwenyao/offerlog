@@ -11,6 +11,8 @@ import { EmptyState, ErrorBanner, PageHeader, PageSpinner } from '../../componen
 import { EChart } from './Chart'
 import { buildSankeyData } from './sankeyData'
 
+const CHART_FONT = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'
+
 export function AnalyticsPage() {
   const [days, setDays] = useState(90)
   const { data, isPending, isError, error, refetch } = useQuery({
@@ -72,14 +74,21 @@ export function AnalyticsPage() {
   const activityTotal = data.dailyActivity.reduce((sum, d) => sum + d.count, 0)
 
   const currentOption: EChartsOption = {
+    textStyle: { fontFamily: CHART_FONT },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     grid: { left: 8, right: 16, top: 32, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       data: STATUS_ORDER.map((s) => STATUS_LABELS[s]),
-      axisLabel: { interval: 0, fontSize: 11 },
+      axisLabel: { interval: 0, fontSize: 11, color: '#11292f' },
+      axisLine: { lineStyle: { color: '#5f7f83' } },
     },
-    yAxis: { type: 'value', minInterval: 1 },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: '#11292f' },
+      axisLine: { lineStyle: { color: '#5f7f83' } },
+    },
     series: [
       {
         type: 'bar',
@@ -88,12 +97,13 @@ export function AnalyticsPage() {
           value: data.currentCounts[s] ?? 0,
           itemStyle: { color: STATUS_COLORS[s] },
         })),
-        label: { show: true, position: 'top' },
+        label: { show: true, position: 'top', color: '#11292f' },
       },
     ],
   }
 
   const funnelOption: EChartsOption = {
+    textStyle: { fontFamily: CHART_FONT },
     tooltip: { trigger: 'item', formatter: '{b}：{c}' },
     series: [
       {
@@ -102,11 +112,12 @@ export function AnalyticsPage() {
         left: '8%',
         width: '84%',
         minSize: '20%',
-        label: { show: true, position: 'inside', color: '#fff', fontSize: 12, formatter: '{b} {c}' },
+        label: { show: true, position: 'inside', fontSize: 11, formatter: '{b} {c}' },
         data: STATUS_ORDER.map((s) => ({
           name: STATUS_LABELS[s],
           value: data.reachedCounts[s] ?? 0,
-          itemStyle: { color: STATUS_COLORS[s] },
+          itemStyle: { color: STATUS_COLORS[s], borderColor: '#11292f', borderWidth: 1 },
+          label: { color: s === 'IN_PROGRESS' ? '#11292f' : '#ffffff' },
         })),
       },
     ],
@@ -120,6 +131,7 @@ export function AnalyticsPage() {
     .join(' · ')
 
   const sankeyOption: EChartsOption = {
+    textStyle: { fontFamily: CHART_FONT },
     tooltip: { trigger: 'item' },
     series: [
       {
@@ -132,16 +144,15 @@ export function AnalyticsPage() {
         bottom: 20,
         data: sankeyData.nodes,
         links: links.map((l) => ({ ...l })),
-        lineStyle: { color: '#416180', opacity: 0.16, curveness: 0.5 },
+        lineStyle: { color: '#5f7f83', opacity: 0.2, curveness: 0.5 },
         label: {
           position: 'right',
           distance: 8,
           fontSize: 12,
-          color: '#18212b',
-          backgroundColor: 'rgba(255, 255, 255, 0.94)',
-          borderColor: '#d8dee6',
-          borderWidth: 1,
-          padding: [3, 6],
+          color: '#11292f',
+          backgroundColor: '#f5f8f7',
+          borderWidth: 0,
+          padding: [2, 4],
           formatter: (p: { name: string }) => STATUS_LABELS[p.name as Status] ?? p.name,
         },
       },
@@ -149,14 +160,21 @@ export function AnalyticsPage() {
   }
 
   const eventOption: EChartsOption = {
+    textStyle: { fontFamily: CHART_FONT },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     grid: { left: 8, right: 32, top: 12, bottom: 24, containLabel: true },
     yAxis: {
       type: 'category',
       data: EVENT_TYPE_ORDER.map((t) => EVENT_TYPE_META[t].label),
-      axisLabel: { fontSize: 11 },
+      axisLabel: { fontSize: 11, color: '#11292f' },
+      axisLine: { lineStyle: { color: '#5f7f83' } },
     },
-    xAxis: { type: 'value', minInterval: 1 },
+    xAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: '#11292f' },
+      axisLine: { lineStyle: { color: '#5f7f83' } },
+    },
     series: [
       {
         type: 'bar',
@@ -171,12 +189,19 @@ export function AnalyticsPage() {
   }
 
   const dailyOption: EChartsOption = {
+    textStyle: { fontFamily: CHART_FONT },
     xAxis: {
       type: 'category',
       data: data.dailyActivity.map((d) => d.date),
-      axisLabel: { formatter: (v: string) => v.slice(5) },
+      axisLabel: { formatter: (v: string) => v.slice(5), color: '#11292f' },
+      axisLine: { lineStyle: { color: '#5f7f83' } },
     },
-    yAxis: { type: 'value', minInterval: 1 },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: '#11292f' },
+      axisLine: { lineStyle: { color: '#5f7f83' } },
+    },
     tooltip: { trigger: 'axis' },
     grid: { left: 8, right: 16, top: 20, bottom: 8, containLabel: true },
     series: [
@@ -185,9 +210,9 @@ export function AnalyticsPage() {
         data: data.dailyActivity.map((d) => d.count),
         showSymbol: false,
         smooth: true,
-        lineStyle: { color: '#2f618f', width: 2 },
-        itemStyle: { color: '#2f618f' },
-        areaStyle: { color: '#2f618f', opacity: 0.12 },
+        lineStyle: { color: '#1a4750', width: 2 },
+        itemStyle: { color: '#1a4750' },
+        areaStyle: { color: '#1a4750', opacity: 0.14 },
       },
     ],
   }
@@ -250,7 +275,7 @@ export function AnalyticsPage() {
       <div className="grid-2">
         <section className="panel" style={{ minWidth: 0 }}>
           <h2 className="panel-title">五类小事件数量</h2>
-          <p className="panel-subtitle">累计小事件次数（蓝色为 OA，紫色为面试；小事件不直接改变大状态）</p>
+          <p className="panel-subtitle">累计小事件次数（蓝色为 OA，金色与湖青为面试；小事件不直接改变大状态）</p>
           <EChart option={eventOption} height={280} label={`五类小事件数量条形图：${eventSummary}`} />
           <p className="small tabular" style={{ margin: '8px 0 0' }}>{eventSummary}</p>
         </section>

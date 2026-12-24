@@ -13,9 +13,9 @@ export interface TabsProps {
   style?: CSSProperties
 }
 
-/** Segmented filter control in the blueprint idiom; scrolls inside itself if narrow. */
+/** Segmented filter control in the heraldic NightDeal idiom; scrolls inside itself if narrow. */
 export function Tabs({ items, value, onChange, size = 'md', fullWidth = false, disabled = false, ariaLabel, style }: TabsProps) {
-  const h = size === 'sm' ? 30 : 36
+  const h = size === 'sm' ? 28 : 34
   return (
     <div
       role="tablist"
@@ -25,7 +25,11 @@ export function Tabs({ items, value, onChange, size = 'md', fullWidth = false, d
         display: 'inline-flex',
         maxWidth: '100%',
         overflowX: 'auto',
-        border: '1px solid var(--border)',
+        border: '1.5px solid var(--ink)',
+        borderRadius: 6,
+        background: 'var(--paper)',
+        padding: 2,
+        gap: 2,
         width: fullWidth ? '100%' : undefined,
         opacity: disabled ? 0.45 : undefined,
         ...style,
@@ -40,7 +44,7 @@ export function Tabs({ items, value, onChange, size = 'md', fullWidth = false, d
         next?.focus()
       }}
     >
-      {items.map((it, i) => {
+      {items.map((it) => {
         const v = typeof it === 'string' ? it : it.value
         const l = typeof it === 'string' ? it : it.label
         const on = v === value
@@ -58,15 +62,15 @@ export function Tabs({ items, value, onChange, size = 'md', fullWidth = false, d
               textAlign: 'center',
               height: h,
               padding: '0 var(--space-3)',
-              fontFamily: 'var(--font-display)',
-              fontWeight: 600,
-              letterSpacing: '.03em',
+              fontFamily: 'var(--font-ui)',
+              fontWeight: on ? 700 : 500,
+              letterSpacing: 0,
               fontSize: size === 'sm' ? 12 : 13,
               cursor: disabled ? 'default' : 'pointer',
-              background: on ? 'var(--accent)' : 'transparent',
-              color: on ? 'var(--text-on-accent)' : 'var(--text)',
+              background: on ? 'var(--or)' : 'transparent',
+              color: on ? 'var(--ink)' : 'var(--muted)',
               border: 0,
-              borderLeft: i === 0 ? undefined : '1px solid var(--border)',
+              borderRadius: 4,
               transition: 'var(--transition-control)',
               display: 'inline-flex',
               alignItems: 'center',

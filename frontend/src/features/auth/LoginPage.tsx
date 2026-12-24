@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Button, Input, Tabs } from '../../ds'
-import { ErrorBanner, StatusBadge } from '../../components/ui'
+import { ErrorBanner } from '../../components/ui'
+import { Crest } from '../../components/Crest'
 import { useAuth } from '../../app/auth'
-import { STATUS_ORDER } from '../../lib/status'
+import { STATUS_LABELS, STATUS_ORDER } from '../../lib/status'
 import type { Status } from '../../lib/types'
 import './auth.css'
 
@@ -60,13 +61,13 @@ export function LoginPage() {
       <div className="auth-shell">
         <section className="auth-intro" aria-labelledby="auth-brand-title">
           <div className="auth-brand-bar">
-            <span className="auth-brand-mark" aria-hidden="true" />
+            <Crest variant="brand" size={30} />
             <span className="auth-brand-name">OfferLog</span>
             <span className="auth-brand-tag">求职状态台账</span>
           </div>
 
           <div className="auth-intro-body">
-            <p className="auth-eyebrow">BLUEPRINT LEDGER · 求职记录系统</p>
+            <p className="auth-eyebrow">求职记录 · 大状态与小事件</p>
             <h1 id="auth-brand-title" className="auth-hero-title">
               把每一次投递，
               <br />
@@ -79,17 +80,15 @@ export function LoginPage() {
             <div className="auth-ledger-preview" aria-label="四种大状态预览">
               <div className="auth-ledger-head">
                 <span>状态总览</span>
-                <span className="auth-mono">STATUS / 04</span>
+                <span className="auth-ledger-count">共 4 种</span>
               </div>
               <ul className="auth-ledger-list">
-                {STATUS_ORDER.map((s, i) => (
+                {STATUS_ORDER.map((s) => (
                   <li key={s} className="auth-ledger-row">
-                    <span className="auth-ledger-index auth-mono" aria-hidden="true">
-                      {String(i + 1).padStart(2, '0')}
-                    </span>
-                    <span className="auth-ledger-badge">
-                      <StatusBadge status={s} />
-                    </span>
+                    <Crest variant={s} size={28} />
+                    <strong style={{ fontFamily: 'var(--font-display)', fontSize: 15, color: 'var(--ink)' }}>
+                      {STATUS_LABELS[s]}
+                    </strong>
                     <span className="auth-ledger-note">{STATUS_NOTES[s]}</span>
                   </li>
                 ))}

@@ -95,7 +95,7 @@ export function ViewFormDialog({
           placeholder="例如：正在面试推进中的申请"
         />
         <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          <legend style={{ fontSize: 13, fontWeight: 500, color: '#33404d', padding: 0, marginBottom: 6 }}>
+          <legend style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', padding: 0, marginBottom: 6 }}>
             大状态筛选（不勾选 = 不限大状态）
           </legend>
           <div className="check-list">
@@ -112,7 +112,7 @@ export function ViewFormDialog({
           </div>
         </fieldset>
         <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          <legend style={{ fontSize: 13, fontWeight: 500, color: '#33404d', padding: 0, marginBottom: 6 }}>
+          <legend style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', padding: 0, marginBottom: 6 }}>
             小事件类型筛选（不勾选 = 不限事件类型）
           </legend>
           <div className="check-list">

@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '../ds'
+import { Crest } from '../components/Crest'
 import { api, pageUrl } from '../lib/api'
 import { qk } from '../lib/keys'
 import type { Notification, Page } from '../lib/types'
@@ -90,9 +91,7 @@ export function AppLayout() {
       <aside className="app-sidebar">
         <div className="app-sidebar-inner">
           <NavLink to="/" className="brand" aria-label="OfferLog 首页">
-            <span className="brand-mark" aria-hidden="true">
-              OL
-            </span>
+            <Crest variant="brand" size={40} />
             <span>
               <div className="brand-name">OfferLog</div>
               <div className="brand-sub">大状态与小事件台账</div>
@@ -106,11 +105,11 @@ export function AppLayout() {
             </div>
           </nav>
           <div className="sidebar-footer">
-            <div style={{ fontWeight: 600, fontSize: 13, overflowWrap: 'anywhere' }}>{user?.name || '用户'}</div>
-            <div className="muted tiny break-word" style={{ marginBottom: 10 }}>
+            <div style={{ fontWeight: 600, fontSize: 13, overflowWrap: 'anywhere', color: 'var(--paper)' }}>{user?.name || '用户'}</div>
+            <div className="muted tiny break-word" style={{ marginBottom: 10, color: 'var(--on-lake-muted)' }}>
               {user?.email}
             </div>
-            <Button variant="secondary" size="sm" fullWidth iconLeft={<LogOut size={14} aria-hidden="true" />} onClick={() => void logout()}>
+            <Button variant="on-dark" size="sm" fullWidth iconLeft={<LogOut size={14} aria-hidden="true" />} onClick={() => void logout()}>
               退出登录
             </Button>
           </div>
