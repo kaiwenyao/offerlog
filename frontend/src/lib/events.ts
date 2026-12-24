@@ -31,7 +31,7 @@ export const EVENT_TYPE_META: Record<EventType, EventTypeMeta> = {
     timeHint: '实际收到 OA 的时间（不得晚于当前时间）',
     allowFuture: false,
     tone: 'info',
-    color: '#4a7ec2',
+    color: '#2b6cb0',
   },
   OA_COMPLETED: {
     value: 'OA_COMPLETED',
@@ -42,7 +42,7 @@ export const EVENT_TYPE_META: Record<EventType, EventTypeMeta> = {
     timeHint: '实际做完 OA 的时间（不得晚于当前时间）',
     allowFuture: false,
     tone: 'info',
-    color: '#2a5fae',
+    color: '#2b6cb0',
   },
   INTERVIEW_INVITED: {
     value: 'INTERVIEW_INVITED',
@@ -53,7 +53,7 @@ export const EVENT_TYPE_META: Record<EventType, EventTypeMeta> = {
     timeHint: '实际收到邀请的时间（不得晚于当前时间）',
     allowFuture: false,
     tone: 'accent',
-    color: '#d99a17',
+    color: '#6b46c1',
   },
   INTERVIEW_SCHEDULED: {
     value: 'INTERVIEW_SCHEDULED',
@@ -64,7 +64,7 @@ export const EVENT_TYPE_META: Record<EventType, EventTypeMeta> = {
     timeHint: '约定的面试开始时间（允许未来时间，也允许过去时间）',
     allowFuture: true,
     tone: 'accent',
-    color: '#f2b632',
+    color: '#6b46c1',
   },
   INTERVIEW_COMPLETED: {
     value: 'INTERVIEW_COMPLETED',
@@ -75,7 +75,7 @@ export const EVENT_TYPE_META: Record<EventType, EventTypeMeta> = {
     timeHint: '该场面试实际完成的时间（不得晚于当前时间）',
     allowFuture: false,
     tone: 'accent',
-    color: '#1a4750',
+    color: '#6b46c1',
   },
 }
 

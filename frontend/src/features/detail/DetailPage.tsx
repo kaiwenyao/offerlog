@@ -106,7 +106,7 @@ export function DetailPage() {
             <Button variant="secondary" onClick={() => setEditOpen(true)}>
               编辑资料
             </Button>
-            <Button variant="ghost" style={{ color: 'var(--gules)' }} onClick={() => setDeleteOpen(true)}>
+            <Button variant="ghost" style={{ color: 'var(--danger)' }} onClick={() => setDeleteOpen(true)}>
               删除申请
             </Button>
             {app.jobUrl ? (

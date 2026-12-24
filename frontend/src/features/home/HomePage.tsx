@@ -5,10 +5,9 @@ import { Badge, Button } from '../../ds'
 import { api, fetchAllPages } from '../../lib/api'
 import { formatDateTime } from '../../lib/datetime'
 import { qk } from '../../lib/keys'
-import { STATUS_LABELS, STATUS_META, STATUS_ORDER } from '../../lib/status'
+import { STATUS_COLORS, STATUS_LABELS, STATUS_META, STATUS_ORDER } from '../../lib/status'
 import type { ActivityItem, HomeData, Status } from '../../lib/types'
 import { ApplicationList } from '../../components/ApplicationList'
-import { Crest } from '../../components/Crest'
 import {
   EmptyState,
   ErrorBanner,
@@ -70,9 +69,9 @@ export function HomePage() {
                   className="home-status-card"
                   title={STATUS_META[s].description}
                 >
-                  <Crest variant={s} size={64}>
+                  <span className="home-status-square" style={{ background: STATUS_COLORS[s] }}>
                     {data.statusCounts?.[s] ?? 0}
-                  </Crest>
+                  </span>
                   <span className="home-status-label">{STATUS_LABELS[s]}</span>
                   <span className="home-status-note">{STATUS_SHORT_NOTES[s]}</span>
                 </Link>

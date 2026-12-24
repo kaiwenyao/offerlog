@@ -281,7 +281,7 @@ export function Listbox({
                   overflowY: 'auto',
                   padding: 'var(--space-2) 0',
                   background: 'var(--paper)',
-                  border: '1.5px solid var(--ink)',
+                  border: '1px solid var(--border-strong)',
                   borderRadius: 6,
                   boxShadow: 'var(--shadow-pop)',
                 }}
@@ -321,11 +321,11 @@ export function Listbox({
                               padding: '7px 10px',
                               borderRadius: 4,
                               font: 'var(--type-body-sm)',
-                              color: 'var(--ink)',
+                              color: 'var(--text)',
                               cursor: opt.disabled ? 'default' : 'pointer',
                               opacity: opt.disabled ? 0.45 : 1,
-                              background: isActive ? 'var(--or-soft)' : 'transparent',
-                              borderLeft: '2px solid ' + (opt.value === value ? 'var(--lake)' : 'transparent'),
+                              background: isActive ? 'var(--accent-100)' : 'transparent',
+                              borderLeft: '2px solid ' + (opt.value === value ? 'var(--accent)' : 'transparent'),
                             }}
                           >
                             <OptionFace opt={opt} />

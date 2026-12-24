@@ -3,16 +3,16 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'on-dark'
 export type ControlSize = 'sm' | 'md' | 'lg'
 
-/** NightDeal heraldic controls: ink-outlined rounded buttons, gold primary with ink label. */
+/** Steel-blue buttons on the refreshed layout: solid accent primary, bordered secondary. */
 const BASE: CSSProperties = {
   fontFamily: 'var(--font-ui)',
   fontWeight: 600,
-  letterSpacing: '0.01em',
+  letterSpacing: 0,
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
   gap: 6,
-  border: '1.5px solid var(--ink)',
+  border: '1px solid var(--border)',
   borderRadius: 6,
   cursor: 'pointer',
   transition: 'var(--transition-control)',
@@ -27,41 +27,37 @@ const SIZES: Record<ControlSize, CSSProperties> = {
 }
 
 /** Fill/edge pairs for each variant, resolved against hover + press state. */
-function skin(variant: ButtonVariant, hover: boolean, press: boolean, size: ControlSize): CSSProperties {
+function skin(variant: ButtonVariant, hover: boolean, press: boolean, _size: ControlSize): CSSProperties {
   switch (variant) {
     case 'primary':
       return {
-        background: press ? 'var(--or-press)' : hover ? 'var(--or-hover)' : 'var(--or)',
-        borderColor: 'var(--ink)',
-        color: 'var(--ink)',
-        fontFamily: size === 'sm' ? 'var(--font-ui)' : 'var(--font-display)',
-        fontWeight: size === 'sm' ? 700 : 900,
+        background: press ? 'var(--accent-700)' : hover ? 'var(--accent-hover)' : 'var(--accent)',
+        borderColor: press ? 'var(--accent-700)' : hover ? 'var(--accent-hover)' : 'var(--accent)',
+        color: '#ffffff',
       }
     case 'secondary':
       return {
-        background: press ? '#e3ecea' : hover ? '#edf4f2' : 'var(--paper)',
-        borderColor: 'var(--ink)',
-        color: 'var(--ink)',
+        background: press ? 'var(--accent-200)' : hover ? 'var(--surface-hover)' : 'var(--surface-panel)',
+        borderColor: 'var(--border-input)',
+        color: 'var(--text)',
       }
     case 'ghost':
       return {
-        background: press ? 'rgba(26,71,80,0.14)' : hover ? 'rgba(26,71,80,0.08)' : 'transparent',
+        background: press ? 'var(--accent-200)' : hover ? 'var(--accent-100)' : 'transparent',
         borderColor: 'transparent',
-        color: 'var(--lake)',
+        color: 'var(--accent-700)',
       }
     case 'danger':
       return {
-        background: hover ? 'var(--gules-hover)' : 'var(--gules)',
-        borderColor: 'var(--ink)',
+        background: hover ? 'var(--danger-hover)' : 'var(--danger)',
+        borderColor: hover ? 'var(--danger-hover)' : 'var(--danger)',
         color: '#ffffff',
-        fontFamily: size === 'sm' ? 'var(--font-ui)' : 'var(--font-display)',
-        fontWeight: size === 'sm' ? 700 : 900,
       }
     case 'on-dark':
       return {
-        background: press ? 'rgba(245,248,247,0.2)' : hover ? 'rgba(245,248,247,0.12)' : 'transparent',
-        borderColor: 'var(--on-lake-border)',
-        color: 'var(--paper)',
+        background: press ? 'rgba(255,255,255,0.2)' : hover ? 'rgba(255,255,255,0.12)' : 'transparent',
+        borderColor: 'var(--accent-300)',
+        color: '#ffffff',
       }
   }
 }
