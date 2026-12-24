@@ -2,14 +2,14 @@ import type { CSSProperties, ReactNode } from 'react'
 
 export type Tone = 'neutral' | 'accent' | 'positive' | 'warning' | 'danger' | 'info'
 
-/* Heraldic tags: soft tonal fill with a tinted hairline border. */
+/* Soft tonal tags with a hairline border (previous OfferLog status colors). */
 const TONES: Record<Tone, [string, string, string]> = {
-  neutral: ['var(--neutral-100)', 'var(--ink)', 'var(--line)'],
-  accent: ['#e4efec', 'var(--lake-deep)', '#9dbab5'],
-  info: ['var(--azure-soft)', 'var(--azure-strong)', '#9dbfe8'],
-  positive: ['var(--azure-soft)', 'var(--azure-strong)', '#9dbfe8'],
-  warning: ['var(--or-soft)', 'var(--warning-strong)', '#e0b84c'],
-  danger: ['var(--gules-soft)', 'var(--gules-strong)', '#e2a39d'],
+  neutral: ['var(--neutral-100)', 'var(--neutral-800)', 'var(--border)'],
+  accent: ['var(--accent-100)', 'var(--accent-800)', 'var(--accent-200)'],
+  info: ['var(--info-soft)', 'var(--info-strong)', 'var(--accent-200)'],
+  positive: ['var(--positive-soft)', 'var(--positive-strong)', '#bfe0d0'],
+  warning: ['var(--warning-soft)', 'var(--warning-strong)', '#ebd59b'],
+  danger: ['var(--danger-soft)', 'var(--danger-strong)', '#ecc5c2'],
 }
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
@@ -40,7 +40,7 @@ export function Badge({ tone = 'neutral', dot = false, style, children, ...rest 
       {dot && (
         <span
           aria-hidden
-          style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', flex: '0 0 auto' }}
+          style={{ width: 6, height: 6, background: 'currentColor', flex: '0 0 auto' }}
         />
       )}
       {children}
@@ -63,9 +63,9 @@ export function Tag({ selected = false, onRemove, onClick, style, children, ...r
         height: 28,
         padding: '0 11px',
         borderRadius: 4,
-        background: selected ? 'var(--or)' : 'var(--paper)',
-        color: 'var(--ink)',
-        border: '1.5px solid ' + (selected ? 'var(--ink)' : 'var(--line-strong)'),
+        background: selected ? 'var(--accent)' : 'var(--surface-panel)',
+        color: selected ? '#ffffff' : 'var(--text)',
+        border: '1px solid ' + (selected ? 'var(--accent)' : 'var(--border-input)'),
         fontSize: 12,
         cursor: onClick ? 'pointer' : 'default',
         transition: 'var(--transition-control)',

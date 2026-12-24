@@ -80,14 +80,14 @@ export function AnalyticsPage() {
     xAxis: {
       type: 'category',
       data: STATUS_ORDER.map((s) => STATUS_LABELS[s]),
-      axisLabel: { interval: 0, fontSize: 11, color: '#11292f' },
-      axisLine: { lineStyle: { color: '#5f7f83' } },
+      axisLabel: { interval: 0, fontSize: 11, color: '#18212b' },
+      axisLine: { lineStyle: { color: '#b8c3cf' } },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#11292f' },
-      axisLine: { lineStyle: { color: '#5f7f83' } },
+      axisLabel: { color: '#18212b' },
+      axisLine: { lineStyle: { color: '#b8c3cf' } },
     },
     series: [
       {
@@ -97,7 +97,7 @@ export function AnalyticsPage() {
           value: data.currentCounts[s] ?? 0,
           itemStyle: { color: STATUS_COLORS[s] },
         })),
-        label: { show: true, position: 'top', color: '#11292f' },
+        label: { show: true, position: 'top', color: '#18212b' },
       },
     ],
   }
@@ -111,13 +111,12 @@ export function AnalyticsPage() {
         sort: 'descending',
         left: '8%',
         width: '84%',
-        minSize: '20%',
-        label: { show: true, position: 'inside', fontSize: 11, formatter: '{b} {c}' },
+        minSize: '28%',
+        label: { show: true, position: 'inside', fontSize: 12, color: '#ffffff', formatter: '{b} {c}' },
         data: STATUS_ORDER.map((s) => ({
           name: STATUS_LABELS[s],
           value: data.reachedCounts[s] ?? 0,
-          itemStyle: { color: STATUS_COLORS[s], borderColor: '#11292f', borderWidth: 1 },
-          label: { color: s === 'IN_PROGRESS' ? '#11292f' : '#ffffff' },
+          itemStyle: { color: STATUS_COLORS[s], borderColor: '#ffffff', borderWidth: 2 },
         })),
       },
     ],
@@ -144,13 +143,13 @@ export function AnalyticsPage() {
         bottom: 20,
         data: sankeyData.nodes,
         links: links.map((l) => ({ ...l })),
-        lineStyle: { color: '#5f7f83', opacity: 0.2, curveness: 0.5 },
+        lineStyle: { color: '#416180', opacity: 0.16, curveness: 0.5 },
         label: {
           position: 'right',
           distance: 8,
           fontSize: 12,
-          color: '#11292f',
-          backgroundColor: '#f5f8f7',
+          color: '#18212b',
+          backgroundColor: '#ffffff',
           borderWidth: 0,
           padding: [2, 4],
           formatter: (p: { name: string }) => STATUS_LABELS[p.name as Status] ?? p.name,
@@ -166,14 +165,14 @@ export function AnalyticsPage() {
     yAxis: {
       type: 'category',
       data: EVENT_TYPE_ORDER.map((t) => EVENT_TYPE_META[t].label),
-      axisLabel: { fontSize: 11, color: '#11292f' },
-      axisLine: { lineStyle: { color: '#5f7f83' } },
+      axisLabel: { fontSize: 11, color: '#18212b' },
+      axisLine: { lineStyle: { color: '#b8c3cf' } },
     },
     xAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#11292f' },
-      axisLine: { lineStyle: { color: '#5f7f83' } },
+      axisLabel: { color: '#18212b' },
+      axisLine: { lineStyle: { color: '#b8c3cf' } },
     },
     series: [
       {
@@ -193,14 +192,14 @@ export function AnalyticsPage() {
     xAxis: {
       type: 'category',
       data: data.dailyActivity.map((d) => d.date),
-      axisLabel: { formatter: (v: string) => v.slice(5), color: '#11292f' },
-      axisLine: { lineStyle: { color: '#5f7f83' } },
+      axisLabel: { formatter: (v: string) => v.slice(5), color: '#18212b' },
+      axisLine: { lineStyle: { color: '#b8c3cf' } },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#11292f' },
-      axisLine: { lineStyle: { color: '#5f7f83' } },
+      axisLabel: { color: '#18212b' },
+      axisLine: { lineStyle: { color: '#b8c3cf' } },
     },
     tooltip: { trigger: 'axis' },
     grid: { left: 8, right: 16, top: 20, bottom: 8, containLabel: true },
@@ -210,9 +209,9 @@ export function AnalyticsPage() {
         data: data.dailyActivity.map((d) => d.count),
         showSymbol: false,
         smooth: true,
-        lineStyle: { color: '#1a4750', width: 2 },
-        itemStyle: { color: '#1a4750' },
-        areaStyle: { color: '#1a4750', opacity: 0.14 },
+        lineStyle: { color: '#2f618f', width: 2 },
+        itemStyle: { color: '#2f618f' },
+        areaStyle: { color: '#2f618f', opacity: 0.12 },
       },
     ],
   }
@@ -275,7 +274,7 @@ export function AnalyticsPage() {
       <div className="grid-2">
         <section className="panel" style={{ minWidth: 0 }}>
           <h2 className="panel-title">五类小事件数量</h2>
-          <p className="panel-subtitle">累计小事件次数（蓝色为 OA，金色与湖青为面试；小事件不直接改变大状态）</p>
+          <p className="panel-subtitle">累计小事件次数（蓝色为 OA，紫色为面试；小事件不直接改变大状态）</p>
           <EChart option={eventOption} height={280} label={`五类小事件数量条形图：${eventSummary}`} />
           <p className="small tabular" style={{ margin: '8px 0 0' }}>{eventSummary}</p>
         </section>

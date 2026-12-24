@@ -47,7 +47,7 @@ export function StatusHistorySection({ applicationId }: { applicationId: string 
             <li key={row.id} className="timeline-item">
               <span
                 className="timeline-dot"
-                style={{ background: STATUS_COLORS[row.toStatus], borderColor: 'var(--ink)', borderRadius: '50%' }}
+                style={{ borderColor: STATUS_COLORS[row.toStatus], borderRadius: '50%' }}
                 aria-hidden="true"
               />
               <div className="timeline-head">

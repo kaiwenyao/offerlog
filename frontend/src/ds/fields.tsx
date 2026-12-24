@@ -363,8 +363,8 @@ export function Switch({ label, ariaLabel, checked = false, onChange, disabled =
           flex: '0 0 auto',
           boxSizing: 'border-box',
           borderRadius: 15,
-          border: '2px solid var(--ink)',
-          background: checked ? 'var(--or)' : 'transparent',
+          border: '1.5px solid ' + (checked ? 'var(--accent)' : 'var(--border-strong)'),
+          background: checked ? 'var(--accent)' : 'var(--neutral-200)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: checked ? 'flex-end' : 'flex-start',
@@ -378,7 +378,7 @@ export function Switch({ label, ariaLabel, checked = false, onChange, disabled =
             width: 18,
             height: 18,
             borderRadius: '50%',
-            background: 'var(--ink)',
+            background: checked ? '#ffffff' : 'var(--neutral-500)',
             flexShrink: 0,
           }}
         />
@@ -418,7 +418,7 @@ export function Checkbox({ label, checked = false, onChange, disabled = false, '
         disabled={disabled}
         aria-label={ariaLabel}
         onChange={(e) => onChange?.(e.target.checked)}
-        style={{ width: 18, height: 18, accentColor: 'var(--lake)', margin: 0, flex: '0 0 auto' }}
+        style={{ width: 18, height: 18, accentColor: 'var(--accent)', margin: 0, flex: '0 0 auto' }}
       />
       {label && <span>{label}</span>}
     </label>

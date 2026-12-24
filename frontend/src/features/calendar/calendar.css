@@ -36,8 +36,8 @@
 }
 
 .cal-day[aria-pressed='true'] {
-  border-color: var(--ink);
-  background: var(--or);
+  border-color: var(--accent);
+  background: var(--accent-100);
   color: var(--ink);
 }
 
@@ -51,8 +51,8 @@
 }
 
 .cal-day.cal-day-outside[aria-pressed='true'] {
-  border-color: var(--ink);
-  background: var(--or);
+  border-color: var(--accent);
+  background: var(--accent-100);
   color: var(--ink);
 }
 

@@ -8,8 +8,8 @@ interface Skin {
 }
 
 const VARIANTS: Record<CardVariant, Skin> = {
-  glass: { background: 'var(--paper)', borderColor: 'var(--ink)' },
-  strong: { background: 'var(--paper)', borderColor: 'var(--ink)' },
+  glass: { background: 'var(--surface-panel)', borderColor: 'var(--border)' },
+  strong: { background: 'var(--surface-panel)', borderColor: 'var(--border)' },
   /* Filled inset block, used for sub-panels sitting inside a frame. */
   outline: { background: 'var(--surface-thin)', borderColor: 'var(--border)' },
 }
@@ -61,7 +61,7 @@ export function Card({
         padding,
         borderStyle: 'solid',
         borderWidth: variant === 'outline' ? 1 : 1.5,
-        borderColor: interactive && hover ? 'var(--lake)' : v.borderColor,
+        borderColor: interactive && hover ? 'var(--accent)' : v.borderColor,
         background: interactive && hover ? 'var(--surface-hover)' : v.background,
         transition: 'var(--transition-control)',
         cursor: interactive ? 'pointer' : undefined,

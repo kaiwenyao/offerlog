@@ -1,7 +1,6 @@
 import { Button } from '../../ds'
-import { Crest } from '../../components/Crest'
 import { Send, ArrowUpRight, Check, X } from 'lucide-react'
-import { STATUS_LABELS, STATUS_META, availableStatusActions, type StatusAction } from '../../lib/status'
+import { STATUS_COLORS, STATUS_LABELS, STATUS_META, availableStatusActions, type StatusAction } from '../../lib/status'
 import { formatDateTime } from '../../lib/datetime'
 import type { Application } from '../../lib/types'
 import './detail.css'
@@ -20,17 +19,17 @@ export function StatusSection({
     <div className="lake-banner detail-status-banner">
       <div className="detail-status-main">
         <div className="detail-status-info">
-          <Crest variant={app.status} size={88}>
+          <span className="detail-status-square" style={{ background: STATUS_COLORS[app.status] }} aria-hidden="true">
             {app.status === 'APPLIED' ? (
-              <Send size={34} strokeWidth={2.5} aria-hidden="true" />
+              <Send size={34} strokeWidth={2.5} />
             ) : app.status === 'IN_PROGRESS' ? (
-              <ArrowUpRight size={40} strokeWidth={2.5} aria-hidden="true" />
+              <ArrowUpRight size={40} strokeWidth={2.5} />
             ) : app.status === 'OFFER' ? (
-              <Check size={40} strokeWidth={3} aria-hidden="true" />
+              <Check size={40} strokeWidth={3} />
             ) : (
-              <X size={40} strokeWidth={3} aria-hidden="true" />
+              <X size={40} strokeWidth={3} />
             )}
-          </Crest>
+          </span>
           <div style={{ minWidth: 0 }}>
             <div className="detail-status-kicker">当前大状态</div>
             <h2 className="detail-status-name">{STATUS_LABELS[app.status]}</h2>

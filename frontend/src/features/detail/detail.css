@@ -18,8 +18,18 @@
   flex: 1 1 320px;
 }
 
+.detail-status-square {
+  width: 80px;
+  height: 80px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 0;
+  color: #ffffff;
+}
+
 .detail-status-kicker {
-  color: var(--on-lake-muted);
+  color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
   margin-bottom: 4px;
@@ -31,11 +41,11 @@
   font-weight: 900;
   font-size: 30px;
   line-height: 1.2;
-  color: var(--paper);
+  color: var(--text);
 }
 
 .detail-status-desc {
-  color: var(--on-lake-text);
+  color: var(--text);
   font-size: 14px;
   margin: 8px 0 0;
   max-width: 60ch;
@@ -43,7 +53,7 @@
 }
 
 .detail-status-time {
-  color: var(--on-lake-muted);
+  color: var(--text-muted);
   font-size: 13px;
   margin: 6px 0 0;
 }
@@ -58,8 +68,8 @@
 .detail-status-rules {
   margin: 16px 0 0;
   padding-top: 12px;
-  border-top: 1px solid var(--lake-divider);
-  color: var(--on-lake-muted);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
   font-size: 12px;
   line-height: 1.6;
 }

@@ -13,7 +13,7 @@ export interface TabsProps {
   style?: CSSProperties
 }
 
-/** Segmented filter control in the heraldic NightDeal idiom; scrolls inside itself if narrow. */
+/** Segmented filter control; scrolls inside itself if narrow. */
 export function Tabs({ items, value, onChange, size = 'md', fullWidth = false, disabled = false, ariaLabel, style }: TabsProps) {
   const h = size === 'sm' ? 28 : 34
   return (
@@ -25,7 +25,7 @@ export function Tabs({ items, value, onChange, size = 'md', fullWidth = false, d
         display: 'inline-flex',
         maxWidth: '100%',
         overflowX: 'auto',
-        border: '1.5px solid var(--ink)',
+        border: '1px solid var(--border)',
         borderRadius: 6,
         background: 'var(--paper)',
         padding: 2,
@@ -67,8 +67,8 @@ export function Tabs({ items, value, onChange, size = 'md', fullWidth = false, d
               letterSpacing: 0,
               fontSize: size === 'sm' ? 12 : 13,
               cursor: disabled ? 'default' : 'pointer',
-              background: on ? 'var(--or)' : 'transparent',
-              color: on ? 'var(--ink)' : 'var(--muted)',
+              background: on ? 'var(--accent)' : 'transparent',
+              color: on ? '#ffffff' : 'var(--text)',
               border: 0,
               borderRadius: 4,
               transition: 'var(--transition-control)',

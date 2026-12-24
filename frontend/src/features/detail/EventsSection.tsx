@@ -262,7 +262,7 @@ export function EventsSection({ applicationId, appStatus, onRequestTransition, o
                   <Button
                     size="sm"
                     variant="ghost"
-                    style={{ color: 'var(--gules)' }}
+                    style={{ color: 'var(--danger)' }}
                     onClick={() => {
                       setDeleteError(null)
                       setDeleting(ev)

@@ -1,77 +1,75 @@
-/* OfferLog heraldic-ledger design tokens (NightDeal-inspired).
-   Lake-teal banners & sidebar, mist ground, paper panels with ink outlines,
-   heraldic gold primary actions, Songti/serif display headings, system sans body. */
+/* OfferLog design tokens — original steel-blue / slate palette on the refreshed layout. */
 
 :root {
   color-scheme: light;
 
-  /* NightDeal core palette */
-  --ink: #11292f;
-  --lake: #1a4750;
-  --lake-hover: #245760;
-  --lake-deep: #14383f;
-  --lake-divider: #3a6670;
-  --mist: #dfe7e4;
-  --paper: #f5f8f7;
-  --line: #b4c5c1;
-  --line-strong: #5f7f83;
-  --muted: #48636a;
-  --or: #f2b632;
-  --or-hover: #f7c249;
-  --or-press: #e5a81f;
-  --or-soft: #fdf1d3;
-  --azure: #2a5fae;
-  --azure-soft: #e4edf9;
-  --azure-strong: #1d4280;
-  --gules: #b5302a;
-  --gules-hover: #982621;
-  --gules-soft: #fae9e7;
-  --gules-strong: #8f221c;
-  --on-lake-muted: #bcd0cf;
-  --on-lake-text: #d5e3e2;
-  --on-lake-border: #7fa3a5;
+  /* Core palette (previous OfferLog colors) */
+  --ink: #18212b;
+  --text: #18212b;
+  --text-muted: #566370;
+  --muted: #566370;
+  --bg: #f3f5f8;
+  --paper: #ffffff;
+  --mist: #f3f5f8;
+  --surface-thin: #f4f6f8;
+  --surface-hover: #eef3f8;
+  --line: #d8dee6;
+  --line-strong: #b8c3cf;
+  --accent: #2f618f;
+  --accent-hover: #285681;
+
+  /* Backward-compatible aliases mapped to the steel-blue / slate palette */
+  --lake: var(--accent);
+  --lake-hover: var(--accent-hover);
+  --lake-deep: #1a3857;
+  --lake-divider: var(--line);
+  --or: var(--accent);
+  --or-hover: var(--accent-hover);
+  --or-press: #244c73;
+  --or-soft: #eaf1f8;
+  --azure: var(--accent);
+  --azure-soft: #eaf1f8;
+  --azure-strong: #1a3857;
+  --gules: #a63a32;
+  --gules-hover: #8a2b24;
+  --gules-soft: #f9e8e6;
+  --gules-strong: #7d2822;
+  --on-lake-muted: var(--text-muted);
+  --on-lake-text: var(--text);
+  --on-lake-border: #b2cbe6;
 
   --font-display: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", "SimSun", serif;
   --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
-  --neutral-100: #e8f0ee;
-  --neutral-200: #d5e2df;
-  --neutral-300: #b4c5c1;
-  --neutral-400: #8aa3a1;
-  --neutral-500: #648183;
-  --neutral-600: #48636a;
-  --neutral-700: #2f4b52;
-  --neutral-800: #1d383e;
-  --neutral-900: #11292f;
+  --neutral-100: #f4f6f8;
+  --neutral-200: #e5e9ee;
+  --neutral-300: #d2d9e2;
+  --neutral-400: #aeb8c4;
+  --neutral-500: #7e8a99;
+  --neutral-600: #5e6b7a;
+  --neutral-700: #45515e;
+  --neutral-800: #2c3642;
+  --neutral-900: #18212b;
 
-  --accent-100: #e4efef;
-  --accent-200: #c4d8da;
-  --accent-300: #93b6bb;
-  --accent-400: #5a8a92;
-  --accent-500: #2f6670;
-  --accent-600: #1a4750;
-  --accent-700: #14383f;
-  --accent-800: #0f2a30;
-  --accent-900: #0a1f23;
+  --accent-100: #eaf1f8;
+  --accent-200: #d4e3f2;
+  --accent-300: #b2cbe6;
+  --accent-400: #7fa5ce;
+  --accent-500: #4f80b3;
+  --accent-600: #2f618f;
+  --accent-700: #244c73;
+  --accent-800: #1a3857;
+  --accent-900: #11263b;
 
-  --bg: var(--mist);
-  --bg-gradient: none;
-  --surface: var(--mist);
-  --surface-strong: var(--paper);
-  --surface-panel: var(--paper);
-  --surface-thin: #e8f0ee;
-  --surface-hover: #eef4f2;
-  --surface-input: #ffffff;
-  --text: var(--ink);
-  --text-muted: var(--muted);
+  --surface: var(--bg);
+  --surface-strong: #ffffff;
+  --surface-panel: #ffffff;
   --border: var(--line);
-  --border-alt: #cfdad7;
+  --border-alt: #e6ebf0;
   --border-input: var(--line-strong);
   --border-strong: var(--line-strong);
-  --accent: var(--lake);
-  --accent-hover: var(--lake-hover);
   --accent-soft: var(--accent-100);
   --accent-border: var(--accent-300);
 
@@ -79,31 +77,31 @@
   --wash-blue: var(--neutral-100);
   --wash-violet: var(--neutral-100);
 
-  --positive: var(--azure);
-  --positive-soft: var(--azure-soft);
-  --positive-strong: var(--azure-strong);
-  --warning: #c98a12;
-  --warning-soft: var(--or-soft);
-  --warning-strong: #6b4a06;
-  --danger: var(--gules);
-  --danger-hover: var(--gules-hover);
-  --danger-soft: var(--gules-soft);
-  --danger-strong: var(--gules-strong);
-  --info: var(--lake);
-  --info-soft: #e4efec;
-  --info-strong: var(--ink);
-  --neutral: var(--muted);
+  --positive: #2c7355;
+  --positive-soft: #e4f2eb;
+  --positive-strong: #1d5a41;
+  --warning: #b87e22;
+  --warning-soft: #faf0da;
+  --warning-strong: #6b4a10;
+  --danger: #a63a32;
+  --danger-hover: #8a2b24;
+  --danger-soft: #f9e8e6;
+  --danger-strong: #7d2822;
+  --info: #2f618f;
+  --info-soft: #eaf1f8;
+  --info-strong: #1a3857;
+  --neutral: var(--neutral-600);
 
   --text-body: var(--text);
   --text-secondary: var(--text-muted);
   --text-on-accent: #ffffff;
-  --text-link: var(--azure);
-  --surface-card: var(--paper);
-  --surface-nav: var(--paper);
+  --text-link: #244c73;
+  --surface-card: #ffffff;
+  --surface-nav: #ffffff;
   --surface-page: var(--bg);
   --border-glass: var(--border);
-  --border-hairline: var(--line);
-  --focus-ring: var(--azure);
+  --border-hairline: var(--border-alt);
+  --focus-ring: var(--accent);
 
   --text-13: 13px;
   --text-15: 15px;
@@ -163,7 +161,7 @@
 
   --shadow-nav: none;
   --shadow-card: none;
-  --shadow-pop: 0 16px 40px rgba(17, 41, 47, 0.32);
+  --shadow-pop: 0 16px 40px rgba(24, 33, 43, 0.2);
   --highlight-inner: none;
   --glass-card: none;
 
@@ -187,8 +185,8 @@ body {
 }
 
 body {
-  background: var(--mist);
-  color: var(--ink);
+  background: var(--bg);
+  color: var(--text);
   font: var(--type-body);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -210,8 +208,7 @@ a:hover {
 }
 
 ::selection {
-  background: var(--or);
-  color: var(--ink);
+  background: var(--accent-200);
 }
 
 *,
@@ -221,18 +218,13 @@ a:hover {
 }
 
 :focus-visible {
-  outline: 3px solid var(--azure);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .ds-control-shell:has(:focus-visible) {
-  outline: 3px solid var(--azure);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-.lake-banner :focus-visible,
-.app-sidebar :focus-visible {
-  outline-color: var(--or);
 }
 
 @media (forced-colors: active) {

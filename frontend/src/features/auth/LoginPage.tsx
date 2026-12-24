@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Button, Input, Tabs } from '../../ds'
 import { ErrorBanner } from '../../components/ui'
-import { Crest } from '../../components/Crest'
 import { useAuth } from '../../app/auth'
-import { STATUS_LABELS, STATUS_ORDER } from '../../lib/status'
+import { STATUS_COLORS, STATUS_LABELS, STATUS_ORDER } from '../../lib/status'
 import type { Status } from '../../lib/types'
 import './auth.css'
 
@@ -61,7 +60,7 @@ export function LoginPage() {
       <div className="auth-shell">
         <section className="auth-intro" aria-labelledby="auth-brand-title">
           <div className="auth-brand-bar">
-            <Crest variant="brand" size={30} />
+            <span className="auth-brand-mark" aria-hidden="true" />
             <span className="auth-brand-name">OfferLog</span>
             <span className="auth-brand-tag">求职状态台账</span>
           </div>
@@ -85,8 +84,8 @@ export function LoginPage() {
               <ul className="auth-ledger-list">
                 {STATUS_ORDER.map((s) => (
                   <li key={s} className="auth-ledger-row">
-                    <Crest variant={s} size={28} />
-                    <strong style={{ fontFamily: 'var(--font-display)', fontSize: 15, color: 'var(--ink)' }}>
+                    <span className="auth-status-swatch" style={{ background: STATUS_COLORS[s] }} aria-hidden="true" />
+                    <strong style={{ fontFamily: 'var(--font-display)', fontSize: 15, color: 'var(--text)' }}>
                       {STATUS_LABELS[s]}
                     </strong>
                     <span className="auth-ledger-note">{STATUS_NOTES[s]}</span>
